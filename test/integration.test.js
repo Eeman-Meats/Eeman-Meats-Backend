@@ -62,6 +62,8 @@ test('authentication, ordering windows, stock concurrency and anonymous activity
   await clock('2026-12-16T18:30:00.000Z');
   const afterMidnight=await api('/orders',{method:'POST',token,key:'after-midnight',body:order(a.body.data.id,[{productId:r.id,quantity:1}])}); assert.equal(afterMidnight.status,201,JSON.stringify(afterMidnight.body)); assert.equal(afterMidnight.body.data.deliveryDate.slice(0,10),'2026-12-18');
   assert.equal(afterMidnight.body.data.deliveryPaise,2900);
+  const invalidPayment = await api('/orders',{method:'POST',token,key:'invalid-payment',body:{...order(a.body.data.id,[{productId:r.id,quantity:1}]),paymentMethod:'RAZORPAY'}}); assert.equal(invalidPayment.status,400);
+  const mismatch = await api('/orders',{method:'POST',token,key:'after-midnight',body:order(a.body.data.id,[{productId:r.id,quantity:2}])}); assert.equal(mismatch.status,409); assert.equal(mismatch.body.error.code,'IDEMPOTENCY_MISMATCH');
   const qualifying=await api('/orders',{method:'POST',token,key:'free-delivery',body:order(a.body.data.id,[{productId:r.id,quantity:4}])}); assert.equal(qualifying.status,201,JSON.stringify(qualifying.body)); assert.equal(qualifying.body.data.deliveryPaise,0);
   const disallowedSettings=await api('/settings/delivery',{method:'PUT',token,body:{deliveryFeePaise:3000,freeDeliveryThresholdPaise:50000}}); assert.equal(disallowedSettings.status,403);
   await db.user.update({where:{id:user.id},data:{role:'ADMIN'}});
