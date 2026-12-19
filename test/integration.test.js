@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDb } from '../src/lib/db.js';
+import { createHmac } from 'node:crypto';
+import { createApp } from '../src/app.js';
+
+const url = process.env.TEST_DATABASE_URL;
+if (!url || !url.includes('127.0.0.1:55432/eeman_test2')) throw new Error('Tests require the isolated local test database.');
+const db = createDb(url);
+let paymentOrders = new Map(); let paymentSequence = 0;
+const paymentClient = { createOrder: async ({amountPaise}) => { const id=`order_Test${++paymentSequence}`; paymentOrders.set(id,amountPaise); return { id, amount:amountPaise, currency:'INR' }; }, fetchPayment: async (id) => { const orderId=id.replace('pay_', 'order_'); return { id, order_id:orderId, status:'captured', captured:true, currency:'INR', amount:paymentOrders.get(orderId), amount_refunded:0 }; }, refundPayment: async (id,amount) => ({id:`rfnd_${id}`,payment_id:id,amount,status:'processed'}) };
+const config = { razorpayClient:paymentClient, razorpayKeyId:'test-key', razorpayKeySecret:'test-secret', razorpayWebhookSecret:'test-webhook', jwtSecret: 'test-only-secret-with-at-least-32-characters', corsOrigins: [], uploadDir: './test-uploads', deliveryFeePaise: 4000, freeDeliveryThresholdPaise: 150000 };
+const app = createApp(db, config);
+const server = app.listen(0);
+const base = `http://127.0.0.1:${server.address().port}/api/v1`;
+async function api(path, { method = 'GET', body, token, key } = {}) {
+ const response = await fetch(base + path, { method, headers: { ...(body && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }), ...(key && { 'Idempotency-Key': key }) }, ...(body && { body: JSON.stringify(body) }) });
+ return { status: response.status, body: response.status === 204 ? null : await response.json() };
+}
+async function clock(value) { await db.$executeRaw`UPDATE eeman_api.test_clock SET instant = ${new Date(value)}`; }
+test('authentication, ordering windows, stock concurrency and anonymous activity', async () => {
+ try {
+  await db.stockReservation.deleteMany(); await db.paymentCheckout.deleteMany();
+  await db.orderItem.deleteMany(); await db.order.deleteMany(); await db.favorite.deleteMany(); await db.offalDailyStock.deleteMany(); await db.product.deleteMany(); await db.address.deleteMany(); await db.session.deleteMany(); await db.userSettings.deleteMany(); await db.user.deleteMany();
+  await clock('2026-12-16T02:30:00.000Z');
+  const clockResult = await db.$queryRaw`SELECT clock_timestamp() as now`;
+  assert.equal(clockResult[0].now.toISOString(), '2026-12-16T02:30:00.000Z');
+  await db.storeSettings.update({ where: { id: 1 }, data: { deliveryFeePaise: 2900, freeDeliveryThresholdPaise: 50000 } });
+  const reg = await api('/auth/register', { method:'POST', body:{ name:'Test One', phone:'9876543210', password:'password123' } });
+  assert.equal(reg.status,201,JSON.stringify(reg.body)); const token=reg.body.data.token; const user=reg.body.data.user;
+  const reg2 = await api('/auth/register', { method:'POST', body:{ name:'Test Two', phone:'9876543211', password:'password123' } });
+  assert.equal(reg2.status,201,JSON.stringify(reg2.body)); const token2=reg2.body.data.token;
+  const addrBody = {label:'Home',recipient:'Test',phone:'9876543210',line1:'Street',city:'Chennai',postalCode:'600001'};
+  const a=await api('/account/addresses',{method:'POST',token,body:addrBody}); assert.equal(a.status,201,JSON.stringify(a.body));
+  const a2=await api('/account/addresses',{method:'POST',token:token2,body:addrBody}); assert.equal(a2.status,201,JSON.stringify(a2.body));
+  const p=await db.product.create({data:{name:'Test offal',description:'Test',category:'OFFAL',unit:'PIECE',unitLabel:'piece',pricePaise:10000}});
+  const r=await db.product.create({data:{name:'Test chicken',description:'Test',category:'CHICKEN',unit:'PACK',unitLabel:'pack',pricePaise:15000}});
+  const date=new Date('2026-12-16T00:00:00Z');
+  await db.offalDailyStock.create({data:{productId:p.id,saleDate:date,allocated:1}});
+  const order=(addressId,items)=>({addressId,items,paymentMethod:'CASH_ON_DELIVERY'});
+  const mixed=await api('/orders',{method:'POST',token,key:'mixed-key-1',body:order(a.body.data.id,[{productId:p.id,quantity:1},{productId:r.id,quantity:1}])}); assert.equal(mixed.status,400,JSON.stringify(mixed.body));
+  const pending=await db.paymentCheckout.create({data:{userId:user.id,idempotencyKey:'test-reservation',requestHash:'test',kind:'OFFAL',status:'PENDING',snapshot:{},amountPaise:10000,deliveryDate:date,expiresAt:new Date('2026-12-16T02:35:00Z'),reservations:{create:{productId:p.id,saleDate:date,quantity:1,expiresAt:new Date('2026-12-16T02:35:00Z')}}}});
+  let reservedOverview=await api('/offal/overview'); assert.equal(reservedOverview.body.data.products[0].status,'SOLD_OUT');
+  const blocked=await api('/orders',{method:'POST',token:token2,key:'reservation-block',body:order(a2.body.data.id,[{productId:p.id,quantity:1}])}); assert.equal(blocked.status,409,JSON.stringify(blocked.body));
+  await clock('2026-12-16T02:35:00.000Z');
+  reservedOverview=await api('/offal/overview'); assert.equal(reservedOverview.body.data.products[0].remaining,1);
+  await db.paymentCheckout.delete({where:{id:pending.id}});
+  const [o1,o2]=await Promise.all([api('/orders',{method:'POST',token,key:'order-key-1',body:order(a.body.data.id,[{productId:p.id,quantity:1}])}), api('/orders',{method:'POST',token:token2,key:'order-key-2',body:order(a2.body.data.id,[{productId:p.id,quantity:1}])})]);
+  assert.deepEqual([o1.status,o2.status].sort(),[201,409],JSON.stringify([o1,o2]));
+  let stock=await db.offalDailyStock.findUnique({where:{productId_saleDate:{productId:p.id,saleDate:date}}}); assert.equal(stock.sold,1);
+  let overview=await api('/offal/overview'); assert.equal(overview.status,200); assert.equal(overview.body.data.products[0].status,'SOLD_OUT'); assert.equal(overview.body.data.products[0].activity.orderCount,1); assert.equal(overview.body.data.mostOrderedProductId,p.id);
+  await db.offalDailyStock.update({where:{id:stock.id},data:{allocated:2}});
+  const body=order(a.body.data.id,[{productId:p.id,quantity:1}]); const [i1,i2]=await Promise.all([api('/orders',{method:'POST',token,key:'same-key-3',body}),api('/orders',{method:'POST',token,key:'same-key-3',body})]);
+  assert.deepEqual([i1.status,i2.status].sort(),[200,201],JSON.stringify([i1,i2]));
+  stock=await db.offalDailyStock.findUnique({where:{id:stock.id}}); assert.equal(stock.sold,2);
+  await clock('2026-12-16T03:30:00.000Z'); overview=await api('/offal/overview'); assert.equal(overview.body.data.open,false); assert.equal(overview.body.data.products.length,0);
+  const closed=await api('/orders',{method:'POST',token,key:'closed-key-1',body}); assert.equal(closed.status,409); assert.equal(closed.body.error.code,'OFFAL_CLOSED');
+  const regular=await api('/orders',{method:'POST',token,key:'regular-key-1',body:order(a.body.data.id,[{productId:r.id,quantity:1}])}); assert.equal(regular.status,201,JSON.stringify(regular.body)); assert.equal(regular.body.data.deliveryDate.slice(0,10),'2026-12-17');
+  await clock('2026-12-16T18:29:59.000Z');
+  const beforeMidnight=await api('/orders',{method:'POST',token,key:'before-midnight',body:order(a.body.data.id,[{productId:r.id,quantity:1}])}); assert.equal(beforeMidnight.status,201,JSON.stringify(beforeMidnight.body)); assert.equal(beforeMidnight.body.data.deliveryDate.slice(0,10),'2026-12-17');
+  await clock('2026-12-16T18:30:00.000Z');
+  const afterMidnight=await api('/orders',{method:'POST',token,key:'after-midnight',body:order(a.body.data.id,[{productId:r.id,quantity:1}])}); assert.equal(afterMidnight.status,201,JSON.stringify(afterMidnight.body)); assert.equal(afterMidnight.body.data.deliveryDate.slice(0,10),'2026-12-18');
+  assert.equal(afterMidnight.body.data.deliveryPaise,2900);
+  const qualifying=await api('/orders',{method:'POST',token,key:'free-delivery',body:order(a.body.data.id,[{productId:r.id,quantity:4}])}); assert.equal(qualifying.status,201,JSON.stringify(qualifying.body)); assert.equal(qualifying.body.data.deliveryPaise,0);
+  const disallowedSettings=await api('/settings/delivery',{method:'PUT',token,body:{deliveryFeePaise:3000,freeDeliveryThresholdPaise:50000}}); assert.equal(disallowedSettings.status,403);
+  await db.user.update({where:{id:user.id},data:{role:'ADMIN'}});
+  const updatedSettings=await api('/settings/delivery',{method:'PUT',token,body:{deliveryFeePaise:3000,freeDeliveryThresholdPaise:50000}}); assert.equal(updatedSettings.status,200,JSON.stringify(updatedSettings.body));
+  const newFeeOrder=await api('/orders',{method:'POST',token,key:'updated-fee',body:order(a.body.data.id,[{productId:r.id,quantity:1}])}); assert.equal(newFeeOrder.body.data.deliveryPaise,3000);
+  await db.user.update({where:{id:user.id},data:{role:'CUSTOMER'}});
+  const forbidden=await api('/offal/stock',{method:'PUT',token,body:{productId:p.id,saleDate:'2026-12-16',allocated:3}}); assert.equal(forbidden.status,403);
+  await clock('2026-12-16T02:30:00.000Z');
+  await db.offalDailyStock.update({where:{id:stock.id},data:{allocated:3}});
+  const checkoutInput={addressId:a.body.data.id,items:[{productId:p.id,quantity:1}]};
+  const concurrentCheckout=await Promise.all([
+    api('/payments/checkouts',{method:'POST',token,key:'online-race-1',body:checkoutInput}),
+    api('/payments/checkouts',{method:'POST',token:token2,key:'online-race-2',body:{addressId:a2.body.data.id,items:[{productId:p.id,quantity:1}]}}),
+  ]);
+  assert.deepEqual(concurrentCheckout.map(x=>x.status).sort(),[201,409],JSON.stringify(concurrentCheckout));
+  await db.paymentCheckout.delete({where:{id:concurrentCheckout.find(x=>x.status===201).body.data.id}});
+  const checkout=await api('/payments/checkouts',{method:'POST',token,key:'online-checkout-1',body:checkoutInput}); assert.equal(checkout.status,201,JSON.stringify(checkout.body));
+  assert.equal(checkout.body.data.expiresAt,'2026-12-16T02:35:00.000Z');
+  const during=await api('/offal/overview'); assert.equal(during.body.data.products[0].remaining,0);
+  const payId=checkout.body.data.razorpayOrderId.replace('order_','pay_');
+  const signature=createHmac('sha256','test-secret').update(`${checkout.body.data.razorpayOrderId}|${payId}`).digest('hex');
+  const verified=await api(`/payments/checkouts/${checkout.body.data.id}/verify`,{method:'POST',token,body:{paymentId:payId,signature}}); assert.equal(verified.status,200,JSON.stringify(verified.body)); assert.equal(verified.body.data.status,'CONFIRMED');
+  const verifyAgain=await api(`/payments/checkouts/${checkout.body.data.id}/verify`,{method:'POST',token,body:{paymentId:payId,signature}}); assert.equal(verifyAgain.body.data.orderId,verified.body.data.orderId);
+  await db.offalDailyStock.update({where:{id:stock.id},data:{allocated:4}});
+  const late=await api('/payments/checkouts',{method:'POST',token,key:'online-checkout-2',body:checkoutInput}); assert.equal(late.status,201,JSON.stringify(late.body));
+  await clock('2026-12-16T02:35:01.000Z');
+  const soldLast=await api('/orders',{method:'POST',token:token2,key:'after-reservation',body:order(a2.body.data.id,[{productId:p.id,quantity:1}])}); assert.equal(soldLast.status,201,JSON.stringify(soldLast.body));
+  const latePay=late.body.data.razorpayOrderId.replace('order_','pay_'); const lateSignature=createHmac('sha256','test-secret').update(`${late.body.data.razorpayOrderId}|${latePay}`).digest('hex');
+  const refunded=await api(`/payments/checkouts/${late.body.data.id}/verify`,{method:'POST',token,body:{paymentId:latePay,signature:lateSignature}}); assert.equal(refunded.status,200,JSON.stringify(refunded.body)); assert.equal(refunded.body.data.status,'REFUNDED'); assert.equal(refunded.body.data.orderId,null);
+  await clock('2026-12-16T18:29:00.000Z');
+  const regularInput={addressId:a.body.data.id,items:[{productId:r.id,quantity:1}]};
+  const regularCheckout=await api('/payments/checkouts',{method:'POST',token,key:'regular-online-before-midnight',body:regularInput}); assert.equal(regularCheckout.status,201,JSON.stringify(regularCheckout.body));
+  assert.equal(regularCheckout.body.data.expiresAt,'2026-12-16T19:00:00.000Z'); assert.equal(regularCheckout.body.data.deliveryDate.slice(0,10),'2026-12-17');
+  await clock('2026-12-16T18:59:59.000Z');
+  const regularPay=regularCheckout.body.data.razorpayOrderId.replace('order_','pay_'); const regularSignature=createHmac('sha256','test-secret').update(`${regularCheckout.body.data.razorpayOrderId}|${regularPay}`).digest('hex');
+  const regularPaid=await api(`/payments/checkouts/${regularCheckout.body.data.id}/verify`,{method:'POST',token,body:{paymentId:regularPay,signature:regularSignature}}); assert.equal(regularPaid.status,200,JSON.stringify(regularPaid.body)); assert.equal(regularPaid.body.data.status,'CONFIRMED'); assert.equal(regularPaid.body.data.deliveryDate.slice(0,10),'2026-12-17');
+  const webhookBody=JSON.stringify({event:'payment.captured',payload:{payment:{entity:{id:regularPay,order_id:regularCheckout.body.data.razorpayOrderId}}}});
+  const webhookSignature=createHmac('sha256','test-webhook').update(webhookBody).digest('hex');
+  const webhook=await fetch(base+'/payments/webhook',{method:'POST',headers:{'Content-Type':'application/json','X-Razorpay-Signature':webhookSignature},body:webhookBody}); assert.equal(webhook.status,204);
+  const invalidWebhook=await fetch(base+'/payments/webhook',{method:'POST',headers:{'Content-Type':'application/json','X-Razorpay-Signature':'0'.repeat(64)},body:webhookBody}); assert.equal(invalidWebhook.status,400);
+  await clock('2026-12-16T18:29:00.000Z');
+  const tooLate=await api('/payments/checkouts',{method:'POST',token,key:'regular-online-late',body:regularInput}); assert.equal(tooLate.status,201,JSON.stringify(tooLate.body));
+  await clock('2026-12-16T19:00:00.000Z');
+  const tooLatePay=tooLate.body.data.razorpayOrderId.replace('order_','pay_'); const tooLateSignature=createHmac('sha256','test-secret').update(`${tooLate.body.data.razorpayOrderId}|${tooLatePay}`).digest('hex');
+  const tooLateResult=await api(`/payments/checkouts/${tooLate.body.data.id}/verify`,{method:'POST',token,body:{paymentId:tooLatePay,signature:tooLateSignature}}); assert.equal(tooLateResult.status,200,JSON.stringify(tooLateResult.body)); assert.equal(tooLateResult.body.data.status,'REFUNDED');
+  const logout=await api('/auth/logout',{method:'POST',token}); assert.equal(logout.status,204); assert.equal((await api('/account/me',{token})).status,401);
+ } finally { server.close(); await db.$disconnect(); }
+});

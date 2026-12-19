@@ -1,0 +1,244 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["eeman_api"]
+}
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+  @@schema("eeman_api")
+}
+
+enum ProductCategory {
+  CHICKEN
+  MUTTON
+  LAMB
+  OFFAL
+  @@schema("eeman_api")
+}
+
+enum ProductUnit {
+  PIECE
+  PACK
+  @@schema("eeman_api")
+}
+
+enum OrderKind {
+  REGULAR
+  OFFAL
+  @@schema("eeman_api")
+}
+
+enum OrderStatus {
+  PLACED
+  CANCELLED
+  DELIVERED
+  @@schema("eeman_api")
+}
+
+enum PaymentMethod {
+  CASH_ON_DELIVERY
+  RAZORPAY
+  @@schema("eeman_api")
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String    @db.VarChar(120)
+  email        String?   @unique @db.VarChar(254)
+  phone        String?   @unique @db.VarChar(20)
+  passwordHash String?
+  role         UserRole  @default(CUSTOMER)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+  addresses    Address[]
+  favorites    Favorite[]
+  orders       Order[]
+  settings     UserSettings?
+  sessions     Session[]
+  @@schema("eeman_api")
+}
+
+model Session {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  @@index([userId, expiresAt])
+  @@schema("eeman_api")
+}
+
+model Address {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label       String   @db.VarChar(60)
+  recipient   String   @db.VarChar(120)
+  phone       String   @db.VarChar(20)
+  line1       String   @db.VarChar(200)
+  line2       String?  @db.VarChar(200)
+  city        String   @db.VarChar(100)
+  postalCode  String   @db.VarChar(12)
+  instructions String? @db.VarChar(500)
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  @@index([userId])
+  @@schema("eeman_api")
+}
+
+model Product {
+  id           String          @id @default(uuid()) @db.Uuid
+  name         String          @db.VarChar(150)
+  description  String          @db.Text
+  category     ProductCategory
+  unit         ProductUnit
+  unitLabel    String          @db.VarChar(50)
+  pricePaise   Int
+  imageUrl     String?
+  active       Boolean         @default(true)
+  createdAt    DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime        @updatedAt @db.Timestamptz(3)
+  stocks       OffalDailyStock[]
+  favorites    Favorite[]
+  orderItems   OrderItem[]
+  @@index([category, active])
+  @@schema("eeman_api")
+}
+
+model OffalDailyStock {
+  id         String   @id @default(uuid()) @db.Uuid
+  productId  String   @db.Uuid
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  saleDate   DateTime @db.Date
+  allocated  Int
+  sold       Int      @default(0)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+  @@unique([productId, saleDate])
+  @@index([saleDate])
+  @@schema("eeman_api")
+}
+
+model Favorite {
+  userId    String  @db.Uuid
+  productId String  @db.Uuid
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@id([userId, productId])
+  @@schema("eeman_api")
+}
+
+model UserSettings {
+  userId             String  @id @db.Uuid
+  user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  language           String  @default("English") @db.VarChar(30)
+  pushNotifications  Boolean @default(true)
+  orderNotifications Boolean @default(true)
+  offers             Boolean @default(false)
+  reduceMotion       Boolean @default(false)
+  haptics            Boolean @default(true)
+  @@schema("eeman_api")
+}
+
+model Order {
+  id             String        @id @default(uuid()) @db.Uuid
+  userId         String        @db.Uuid
+  user           User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  kind           OrderKind
+  status         OrderStatus   @default(PLACED)
+  paymentMethod  PaymentMethod @default(CASH_ON_DELIVERY)
+  addressSnapshot Json
+  note           String?       @db.VarChar(500)
+  deliveryDate   DateTime      @db.Date
+  subtotalPaise  Int
+  deliveryPaise  Int
+  totalPaise     Int
+  idempotencyKey String        @db.VarChar(100)
+  requestHash    String        @db.VarChar(64)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+  items          OrderItem[]
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([kind, createdAt, status])
+  @@schema("eeman_api")
+}
+
+model OrderItem {
+  id             String  @id @default(uuid()) @db.Uuid
+  orderId        String  @db.Uuid
+  order          Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId      String  @db.Uuid
+  product        Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productName    String  @db.VarChar(150)
+  unitLabel      String  @db.VarChar(50)
+  unitPricePaise Int
+  quantity       Int
+  lineTotalPaise Int
+  @@unique([orderId, productId])
+  @@index([productId, orderId])
+  @@schema("eeman_api")
+}
+
+model StoreSettings {
+  id                        Int      @id @default(1)
+  deliveryFeePaise          Int      @default(2900)
+  freeDeliveryThresholdPaise Int     @default(50000)
+  updatedAt                 DateTime @updatedAt @db.Timestamptz(3)
+  @@schema("eeman_api")
+}
+
+enum CheckoutStatus {
+  INITIALIZING
+  PENDING
+  CONFIRMED
+  REFUND_REQUIRED
+  REFUND_PENDING
+  REFUNDED
+  @@schema("eeman_api")
+}
+
+model PaymentCheckout {
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @db.Uuid
+  idempotencyKey String         @db.VarChar(100)
+  requestHash    String         @db.VarChar(64)
+  kind           OrderKind
+  status         CheckoutStatus @default(INITIALIZING)
+  snapshot       Json
+  amountPaise    Int
+  deliveryDate   DateTime       @db.Date
+  expiresAt      DateTime       @db.Timestamptz(3)
+  razorpayOrderId String?       @unique @db.VarChar(80)
+  paymentId      String?        @unique @db.VarChar(80)
+  refundId       String?        @db.VarChar(80)
+  orderId        String?        @unique @db.Uuid
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+  reservations   StockReservation[]
+  @@unique([userId, idempotencyKey])
+  @@index([status, expiresAt])
+  @@schema("eeman_api")
+}
+
+model StockReservation {
+  id          String          @id @default(uuid()) @db.Uuid
+  checkoutId  String          @db.Uuid
+  checkout    PaymentCheckout @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+  productId   String          @db.Uuid
+  saleDate    DateTime        @db.Date
+  quantity    Int
+  expiresAt   DateTime        @db.Timestamptz(3)
+  @@unique([checkoutId, productId])
+  @@index([productId, saleDate, expiresAt])
+  @@schema("eeman_api")
+}
