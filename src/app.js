@@ -12,10 +12,12 @@ import { paymentRoutes, paymentWebhook } from './routes/payments.js';
 import { settingsRoutes } from './routes/settings.js';
 import { uploadRoutes } from './routes/uploads.js';
 import { errorHandler } from './lib/errors.js';
+import { requestLogger } from './lib/logger.js';
 
 export function createApp(db, config) {
   const app = express();
   app.disable('x-powered-by');
+  app.use(requestLogger());
   app.use(helmet());
   app.use(cors({ origin: (origin, callback) => callback(null, !origin || config.corsOrigins.includes(origin)), methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }));
   app.post('/api/v1/payments/webhook', ...paymentWebhook(db, config));
