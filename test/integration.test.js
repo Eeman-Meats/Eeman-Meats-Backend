@@ -49,7 +49,7 @@ test('authentication, ordering windows, stock concurrency and anonymous activity
   const [o1,o2]=await Promise.all([api('/orders',{method:'POST',token,key:'order-key-1',body:order(a.body.data.id,[{productId:p.id,quantity:1}])}), api('/orders',{method:'POST',token:token2,key:'order-key-2',body:order(a2.body.data.id,[{productId:p.id,quantity:1}])})]);
   assert.deepEqual([o1.status,o2.status].sort(),[201,409],JSON.stringify([o1,o2]));
   let stock=await db.offalDailyStock.findUnique({where:{productId_saleDate:{productId:p.id,saleDate:date}}}); assert.equal(stock.sold,1);
-  let overview=await api('/offal/overview'); assert.equal(overview.status,200); assert.equal(overview.body.data.products[0].status,'SOLD_OUT'); assert.equal(overview.body.data.products[0].activity.orderCount,1); assert.equal(overview.body.data.mostOrderedProductId,p.id);
+  let overview=await api('/offal/overview'); assert.equal(overview.status,200); assert.equal(overview.body.data.products[0].status,'SOLD_OUT'); assert.equal(overview.body.data.products[0].activity.orderCount,1); assert.equal(overview.body.data.mostOrderedProductId,p.id); assert.equal('user' in overview.body.data.products[0].activity, false);
   await db.offalDailyStock.update({where:{id:stock.id},data:{allocated:2}});
   const body=order(a.body.data.id,[{productId:p.id,quantity:1}]); const [i1,i2]=await Promise.all([api('/orders',{method:'POST',token,key:'same-key-3',body}),api('/orders',{method:'POST',token,key:'same-key-3',body})]);
   assert.deepEqual([i1.status,i2.status].sort(),[200,201],JSON.stringify([i1,i2]));
