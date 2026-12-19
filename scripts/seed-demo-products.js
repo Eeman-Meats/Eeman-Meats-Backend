@@ -15,12 +15,21 @@ const products = [
   ['Mutton Head', 'Fresh mutton head portion, sold by piece.', 'OFFAL', 'PIECE', 'piece', 18000],
   ['Mutton Trotter', 'Fresh mutton trotter, sold by piece.', 'OFFAL', 'PIECE', 'piece', 9000],
   ['Mutton Kidney', 'Fresh mutton kidney, sold by piece.', 'OFFAL', 'PIECE', 'piece', 7500],
+  ['Mutton Shoulder Cut', 'Tender goat shoulder cut, prepared to your selected size.', 'MUTTON', 'PACK', '500 g pack', 47500, ['Small', 'Medium', 'Large', 'Extra Large']],
+  ['Mutton Thigh Cut', 'Fresh goat thigh cut, prepared to your selected size.', 'MUTTON', 'PACK', '500 g pack', 47500, ['Small', 'Medium', 'Large', 'Extra Large']],
+  ['Normal Mutton Cut', 'Everyday goat cut, prepared to your selected size.', 'MUTTON', 'PACK', '500 g pack', 42500, ['Small', 'Medium', 'Large', 'Extra Large']],
+  ['Mutton Gravy Cut', 'Goat cuts ideal for rich gravies.', 'MUTTON', 'PACK', '500 g pack', 43500],
+  ['Mutton Chest Chops', 'Fresh bone-in goat chest chops.', 'MUTTON', 'PACK', '500 g pack', 49500],
+  ['Mutton Loin Chops', 'Tender goat loin chops.', 'MUTTON', 'PACK', '500 g pack', 52500],
+  ['Mutton Boneless', 'Premium boneless goat meat, prepared to your selected size.', 'MUTTON', 'PACK', '500 g pack', 57500, ['Small', 'Medium', 'Large', 'Extra Large']],
+  ['Mutton Nalli', 'Goat nalli cut for slow cooking.', 'MUTTON', 'PACK', '500 g pack', 49500],
+  ['Mutton Kheema Boneless', 'Fresh boneless goat kheema.', 'MUTTON', 'PACK', '500 g pack', 52500],
 ];
 try {
-  for (const [name, description, category, unit, unitLabel, pricePaise] of products) {
+  for (const [name, description, category, unit, unitLabel, pricePaise, customizationOptions = []] of products) {
     const existing = await db.product.findFirst({ where: { name } });
-    if (existing) await db.product.update({ where: { id: existing.id }, data: { description, category, unit, unitLabel, pricePaise, active: true } });
-    else await db.product.create({ data: { name, description, category, unit, unitLabel, pricePaise, active: true } });
+    if (existing) await db.product.update({ where: { id: existing.id }, data: { description, category, unit, unitLabel, pricePaise, customizationOptions, active: true } });
+    else await db.product.create({ data: { name, description, category, unit, unitLabel, pricePaise, customizationOptions, active: true } });
   }
   console.log(`Seeded ${products.length} demo products.`);
 } finally { await db.$disconnect(); }
