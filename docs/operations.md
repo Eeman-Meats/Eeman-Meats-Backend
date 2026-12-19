@@ -32,3 +32,14 @@ npm run db:migrate
 pm2 restart "Eeman - Meats"
 curl -fsS https://api.hextorq.tech/eeman-meats/health
 ```
+
+## Scheduled monitoring and backups
+
+The repository includes `scripts/production-backup.sh` and `scripts/health-monitor.sh`. Configure `BACKUP_RETENTION_DAYS`, `HEALTHCHECK_URL`, and an optional `ALERT_WEBHOOK_URL` in the ignored production `.env`. Recommended cron entries for `server-clients` are:
+
+```cron
+0 2 * * * /home/server-clients/Eeman-Meats/Eeman-Meats-Backend/scripts/production-backup.sh >> /home/server-clients/Eeman-Meats/logs/backup.log 2>&1
+*/5 * * * * /home/server-clients/Eeman-Meats/Eeman-Meats-Backend/scripts/health-monitor.sh
+```
+
+The monitor records successes and failures locally. It only sends an external alert when `ALERT_WEBHOOK_URL` is explicitly configured.
