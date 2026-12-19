@@ -16,6 +16,18 @@ const createProduct = z.object({
 
 export function productRoutes(db, auth) {
   const router = Router();
+  const adminProductQuery = z.object({ category: category.optional(), active: z.enum(['true', 'false']).transform((value) => value === 'true').default('true'), search: z.string().trim().max(100).optional(), limit: z.coerce.number().int().min(1).max(100).default(50), offset: z.coerce.number().int().min(0).max(10000).default(0) });
+
+  // Admin catalogue view includes inactive products so they can be restored.
+  router.get('/admin', auth.authenticate, auth.admin, async (req, res) => {
+    const query = adminProductQuery.parse(req.query);
+    const where = { active: query.active, ...(query.category && { category: query.category }), ...(query.search && { name: { contains: query.search, mode: 'insensitive' } }) };
+    const [items, total] = await Promise.all([
+      db.product.findMany({ where, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: query.limit, skip: query.offset }),
+      db.product.count({ where }),
+    ]);
+    res.json({ data: items, pagination: { total, limit: query.limit, offset: query.offset } });
+  });
   router.get('/', async (req, res) => {
     const query = z.object({ category: category.optional(), search: z.string().trim().max(100).optional(), limit: z.coerce.number().int().min(1).max(100).default(50), offset: z.coerce.number().int().min(0).max(10000).default(0) }).parse(req.query);
     const where = { active: true, ...(query.category && { category: query.category }), ...(query.search && { name: { contains: query.search, mode: 'insensitive' } }) };
@@ -38,6 +50,11 @@ export function productRoutes(db, auth) {
     const input = createProduct.safeParse({ ...(await db.product.findUniqueOrThrow({ where: { id }, select: { name: true, description: true, category: true, unit: true, unitLabel: true, pricePaise: true, imageUrl: true, active: true } })), ...req.body });
     if (!input.success) throw input.error;
     const product = await db.product.update({ where: { id }, data: input.data });
+    res.json({ data: product });
+  });
+  router.delete('/:id', auth.authenticate, auth.admin, async (req, res) => {
+    const id = z.uuid().parse(req.params.id);
+    const product = await db.product.update({ where: { id }, data: { active: false } });
     res.json({ data: product });
   });
   return router;
