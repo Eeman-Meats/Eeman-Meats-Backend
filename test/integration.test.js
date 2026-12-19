@@ -29,10 +29,11 @@ test('authentication, ordering windows, stock concurrency and anonymous activity
   const reg = await api('/auth/register', { method:'POST', body:{ name:'Test One', phone:'9876543210', password:'password123' } });
   assert.equal(reg.status,201,JSON.stringify(reg.body)); const token=reg.body.data.token; const user=reg.body.data.user;
   const reg2 = await api('/auth/register', { method:'POST', body:{ name:'Test Two', phone:'9876543211', password:'password123' } });
-  assert.equal(reg2.status,201,JSON.stringify(reg2.body)); const token2=reg2.body.data.token;
+  assert.equal(reg2.status,201,JSON.stringify(reg2.body)); const token2=reg2.body.data.token; const user2=reg2.body.data.user;
   const addrBody = {label:'Home',recipient:'Test',phone:'9876543210',line1:'Street',city:'Chennai',postalCode:'600001'};
   const a=await api('/account/addresses',{method:'POST',token,body:addrBody}); assert.equal(a.status,201,JSON.stringify(a.body));
   const a2=await api('/account/addresses',{method:'POST',token:token2,body:addrBody}); assert.equal(a2.status,201,JSON.stringify(a2.body));
+  const otherAddresses = await api('/account/addresses',{token:token2}); assert.equal(otherAddresses.status,200); assert.ok(!otherAddresses.body.data.some((address) => address.id === a.body.data.id));
   const p=await db.product.create({data:{name:'Test offal',description:'Test',category:'OFFAL',unit:'PIECE',unitLabel:'piece',pricePaise:10000}});
   const r=await db.product.create({data:{name:'Test chicken',description:'Test',category:'CHICKEN',unit:'PACK',unitLabel:'pack',pricePaise:15000}});
   const date=new Date('2026-12-16T00:00:00Z');
@@ -135,5 +136,12 @@ test('authentication, ordering windows, stock concurrency and anonymous activity
   const tooLatePay=tooLate.body.data.razorpayOrderId.replace('order_','pay_'); const tooLateSignature=createHmac('sha256','test-secret').update(`${tooLate.body.data.razorpayOrderId}|${tooLatePay}`).digest('hex');
   const tooLateResult=await api(`/payments/checkouts/${tooLate.body.data.id}/verify`,{method:'POST',token,body:{paymentId:tooLatePay,signature:tooLateSignature}}); assert.equal(tooLateResult.status,200,JSON.stringify(tooLateResult.body)); assert.equal(tooLateResult.body.data.status,'REFUNDED');
   const logout=await api('/auth/logout',{method:'POST',token}); assert.equal(logout.status,204); assert.equal((await api('/account/me',{token})).status,401);
+  const phoneCode = await api('/auth/phone/request',{method:'POST',token:token2}); assert.equal(phoneCode.status,202); assert.match(phoneCode.body.data.debugCode,/^\d{6}$/);
+  const verifiedPhone = await api('/auth/phone/verify',{method:'POST',token:token2,body:{code:phoneCode.body.data.debugCode}}); assert.equal(verifiedPhone.status,200);
+  const verifiedUser = await db.user.findUnique({where:{id:user2.id},select:{phoneVerifiedAt:true}}); assert.ok(verifiedUser.phoneVerifiedAt);
+  const resetRequest = await api('/auth/password/reset/request',{method:'POST',body:{phone:'9876543210'}}); assert.equal(resetRequest.status,202); assert.ok(resetRequest.body.data.debugToken);
+  const reset = await api('/auth/password/reset/confirm',{method:'POST',body:{phone:'9876543210',token:resetRequest.body.data.debugToken,password:'newpassword123'}}); assert.equal(reset.status,200);
+  assert.equal((await api('/account/me',{token})).status,401);
+  const relogin = await api('/auth/login',{method:'POST',body:{phone:'9876543210',password:'newpassword123'}}); assert.equal(relogin.status,200);
  } finally { server.close(); await db.$disconnect(); }
 });
