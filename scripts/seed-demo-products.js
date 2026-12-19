@@ -24,6 +24,16 @@ const products = [
   ['Mutton Boneless', 'Premium boneless goat meat, prepared to your selected size.', 'MUTTON', 'PACK', '500 g pack', 57500, ['Small', 'Medium', 'Large', 'Extra Large']],
   ['Mutton Nalli', 'Goat nalli cut for slow cooking.', 'MUTTON', 'PACK', '500 g pack', 49500],
   ['Mutton Kheema Boneless', 'Fresh boneless goat kheema.', 'MUTTON', 'PACK', '500 g pack', 52500],
+  ['Lamb Shoulder Cut', 'Tender Sembari Aadu shoulder cut, prepared to your selected size.', 'LAMB', 'PACK', '500 g pack', 49500, ['Small', 'Medium', 'Large', 'Extra Large']],
+  ['Lamb Thigh Cut', 'Fresh Sembari Aadu thigh cut, prepared to your selected size.', 'LAMB', 'PACK', '500 g pack', 49500, ['Small', 'Medium', 'Large', 'Extra Large']],
+  ['Normal Lamb Cut', 'Everyday Sembari Aadu cut, prepared to your selected size.', 'LAMB', 'PACK', '500 g pack', 45500, ['Small', 'Medium', 'Large', 'Extra Large']],
+  ['Lamb Curry Cut', 'Fresh Sembari Aadu cut for curries.', 'LAMB', 'PACK', '500 g pack', 45500],
+  ['Lamb Gravy Cut', 'Sembari Aadu cuts ideal for rich gravies.', 'LAMB', 'PACK', '500 g pack', 46500],
+  ['Lamb Chest Chops', 'Fresh bone-in Sembari Aadu chest chops.', 'LAMB', 'PACK', '500 g pack', 51500],
+  ['Lamb Loin Chops', 'Tender Sembari Aadu loin chops.', 'LAMB', 'PACK', '500 g pack', 54500],
+  ['Lamb Boneless', 'Premium boneless Sembari Aadu meat, prepared to your selected size.', 'LAMB', 'PACK', '500 g pack', 59500, ['Small', 'Medium', 'Large', 'Extra Large']],
+  ['Lamb Nalli', 'Sembari Aadu nalli cut for slow cooking.', 'LAMB', 'PACK', '500 g pack', 51500],
+  ['Lamb Kheema Boneless', 'Fresh boneless Sembari Aadu kheema.', 'LAMB', 'PACK', '500 g pack', 54500],
 ];
 try {
   for (const [name, description, category, unit, unitLabel, pricePaise, customizationOptions = []] of products) {
