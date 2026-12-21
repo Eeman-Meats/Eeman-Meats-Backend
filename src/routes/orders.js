@@ -7,7 +7,7 @@ import { deliveryDate, saleWindow, serverNow } from '../lib/time.js';
 
 const inputSchema = z.object({
   addressId: z.uuid(),
-  items: z.array(z.object({ productId: z.uuid(), quantity: z.number().int().min(1).max(100) }).strict()).min(1).max(50),
+  items: z.array(z.object({ productId: z.uuid(), quantity: z.number().int().min(1).max(100), note: z.string().trim().max(500).optional() }).strict()).min(1).max(50),
   paymentMethod: z.literal('CASH_ON_DELIVERY'),
   note: z.string().trim().max(500).optional(),
 }).strict().refine((body) => new Set(body.items.map((i) => i.productId)).size === body.items.length, { message: 'Each product may occur only once.' });
@@ -59,7 +59,7 @@ export function orderRoutes(db, auth, config) {
         const lines = [...input.items].sort((a, b) => a.productId.localeCompare(b.productId)).map((item) => {
           const p = byId.get(item.productId);
           if (p.category === 'OFFAL' && p.unit !== 'PIECE') throw new ApiError(409, 'INVALID_PRODUCT', 'Offal must be sold by piece.');
-          return { productId: p.id, productName: p.name, unitLabel: p.unitLabel, unitPricePaise: p.pricePaise, quantity: item.quantity, lineTotalPaise: p.pricePaise * item.quantity };
+          return { productId: p.id, productName: p.name, unitLabel: p.unitLabel, unitPricePaise: p.pricePaise, quantity: item.quantity, lineTotalPaise: p.pricePaise * item.quantity, note: item.note || null };
         });
         const subtotalPaise = lines.reduce((sum, line) => sum + line.lineTotalPaise, 0);
         const settings = await tx.storeSettings.findUniqueOrThrow({ where: { id: 1 } });
