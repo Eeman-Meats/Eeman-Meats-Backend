@@ -29,6 +29,18 @@ export function orderRoutes(db, auth, config) {
     const orders = await db.order.findMany({ where: { userId: req.user.id }, include: { items: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: query.limit, skip: query.offset });
     res.json({ data: orders.map(({ requestHash, ...order }) => order) });
   });
+  router.get('/admin', auth.admin, async (req, res) => {
+    const query = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), offset: z.coerce.number().int().min(0).max(10000).default(0), status: z.enum(['PLACED', 'CANCELLED', 'DELIVERED']).optional(), deliveryDate: z.iso.date().optional() }).parse(req.query);
+    const where = {
+      ...(query.status && { status: query.status }),
+      ...(query.deliveryDate && { deliveryDate: new Date(`${query.deliveryDate}T00:00:00.000Z`) }),
+    };
+    const [orders, total] = await Promise.all([
+      db.order.findMany({ where, include: { items: true }, orderBy: [{ deliveryDate: 'asc' }, { createdAt: 'asc' }], take: query.limit, skip: query.offset }),
+      db.order.count({ where }),
+    ]);
+    res.json({ data: orders.map(({ requestHash, ...order }) => order), pagination: { total, limit: query.limit, offset: query.offset } });
+  });
   router.get('/:id', async (req, res) => {
     const id = z.uuid().parse(req.params.id);
     const order = await db.order.findFirst({ where: { id, userId: req.user.id }, include: { items: true } });
