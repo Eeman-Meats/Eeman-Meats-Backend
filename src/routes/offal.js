@@ -36,7 +36,17 @@ export function offalRoutes(db, auth) {
       return { ...product, status: record ? (remaining > 0 ? 'AVAILABLE' : 'SOLD_OUT') : 'UNAVAILABLE', remaining, activity: counts.get(product.id) || { orderCount: 0, unitsSold: 0, recentUnits: 0, lastOrderedAt: null } };
     });
     const best = (field) => [...items].filter((p) => p.activity[field] > 0).sort((a, b) => b.activity[field] - a.activity[field] || a.id.localeCompare(b.id))[0]?.id || null;
-    res.json({ data: { serverNow: now, saleDate: window.date.toISOString().slice(0, 10), open: true, opensAt: window.start, closesAt: window.end, products: items, mostOrderedProductId: best('orderCount'), fastestSellingProductId: best('recentUnits'), fastestSellingWindowMinutes: 15 } });
+    const categoryTotals = Object.values(items.reduce((groups, item) => {
+      const key = item.breedSource || 'UNASSIGNED';
+      const group = groups[key] || { breedSource: key, remaining: 0, availableSkus: 0, soldOutSkus: 0, unavailableSkus: 0 };
+      if (item.remaining != null) group.remaining += item.remaining;
+      if (item.status === 'AVAILABLE') group.availableSkus += 1;
+      else if (item.status === 'SOLD_OUT') group.soldOutSkus += 1;
+      else group.unavailableSkus += 1;
+      groups[key] = group;
+      return groups;
+    }, {}));
+    res.json({ data: { serverNow: now, saleDate: window.date.toISOString().slice(0, 10), open: true, opensAt: window.start, closesAt: window.end, products: items, categoryTotals, mostOrderedProductId: best('orderCount'), fastestSellingProductId: best('recentUnits'), fastestSellingWindowMinutes: 15 } });
   });
   // The future admin client can configure quantities; do not publish an unauthenticated setter.
   router.put('/stock', auth.authenticate, auth.admin, async (req, res) => {
