@@ -222,6 +222,7 @@ model OrderItem {
   quantity       Int
   lineTotalPaise Int
   note           String? @db.VarChar(500)
+  customizationOption String? @db.VarChar(40)
   @@unique([orderId, productId])
   @@index([productId, orderId])
   @@schema("eeman_api")

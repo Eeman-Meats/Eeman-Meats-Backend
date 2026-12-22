@@ -6,7 +6,7 @@ import { saleWindow, deliveryDate, serverNow } from '../lib/time.js';
 import { lockStock, reservedPieces } from '../lib/reservations.js';
 import { createRazorpayClient, verifyCheckoutSignature, verifyWebhookSignature, isCapturedExpectedPayment } from '../lib/razorpay.js';
 
-const inputSchema = z.object({ addressId: z.uuid(), items: z.array(z.object({ productId: z.uuid(), quantity: z.number().int().min(1).max(100) }).strict()).min(1).max(50), note: z.string().trim().max(500).optional() }).strict().refine((x) => new Set(x.items.map((i) => i.productId)).size === x.items.length);
+const inputSchema = z.object({ addressId: z.uuid(), items: z.array(z.object({ productId: z.uuid(), quantity: z.number().int().min(1).max(100), customizationOption: z.string().trim().max(40).optional() }).strict()).min(1).max(50), note: z.string().trim().max(500).optional() }).strict().refine((x) => new Set(x.items.map((i) => i.productId)).size === x.items.length);
 function hash(input) { return createHash('sha256').update(JSON.stringify({ ...input, items: [...input.items].sort((a,b) => a.productId.localeCompare(b.productId)) })).digest('hex'); }
 function publicCheckout(c, keyId) { return { id:c.id, status:c.status, razorpayOrderId:c.razorpayOrderId, amountPaise:c.amountPaise, currency:'INR', keyId, deliveryDate:c.deliveryDate, expiresAt:c.expiresAt, orderId:c.orderId, warning: c.kind === 'OFFAL' ? 'Your offal is reserved for up to five minutes, until the ordering window closes.' : 'Complete payment before 12:30 AM India time to keep the delivery date shown.' }; }
 function client(config) {
@@ -40,7 +40,7 @@ export function paymentRoutes(db, auth, config) {
       const kind=hasOffal?'OFFAL':'REGULAR', window=saleWindow(now);
       if(hasOffal&&!window.open) throw new ApiError(409,'OFFAL_CLOSED','Offal orders are open from 6:00 AM until 9:00 AM India time.');
       const byId=new Map(products.map(p=>[p.id,p]));
-      const lines=[...input.items].sort((a,b)=>a.productId.localeCompare(b.productId)).map(i=>{const p=byId.get(i.productId);return {productId:p.id,productName:p.name,unitLabel:p.unitLabel,unitPricePaise:p.pricePaise,quantity:i.quantity,lineTotalPaise:p.pricePaise*i.quantity};});
+      const lines=[...input.items].sort((a,b)=>a.productId.localeCompare(b.productId)).map(i=>{const p=byId.get(i.productId);if(p.customizationOptions.length&&(!i.customizationOption||!p.customizationOptions.includes(i.customizationOption)))throw new ApiError(400,'CUSTOMIZATION_REQUIRED',`${p.name} requires a valid cut-size selection.`);return {productId:p.id,productName:p.name,unitLabel:p.unitLabel,unitPricePaise:p.pricePaise,quantity:i.quantity,lineTotalPaise:p.pricePaise*i.quantity,customizationOption:i.customizationOption||null};});
       const subtotalPaise=lines.reduce((n,l)=>n+l.lineTotalPaise,0), settings=await tx.storeSettings.findUniqueOrThrow({where:{id:1}});
       const deliveryPaise=subtotalPaise>=settings.freeDeliveryThresholdPaise?0:settings.deliveryFeePaise, amountPaise=subtotalPaise+deliveryPaise;
       if(!Number.isSafeInteger(amountPaise)||amountPaise<100||amountPaise>2147483647) throw new ApiError(400,'INVALID_TOTAL','Online payment total is outside the supported range.');
