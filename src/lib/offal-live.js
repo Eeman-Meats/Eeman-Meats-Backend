@@ -7,7 +7,8 @@ export function createOffalLive(server, db) {
   const sockets = new Set();
   const wss = new WebSocketServer({ noServer: true });
   server.on('upgrade', (request, socket, head) => {
-    if (request.url !== '/eeman-meats/api/v1/offal/live') return;
+    // The VPS reverse proxy strips /eeman-meats/ before forwarding.
+    if (request.url !== '/api/v1/offal/live') return;
     wss.handleUpgrade(request, socket, head, (client) => {
       sockets.add(client);
       client.on('close', () => sockets.delete(client));
