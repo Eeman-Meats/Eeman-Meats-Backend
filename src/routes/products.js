@@ -12,7 +12,7 @@ const createProduct = z.object({
   unit: z.enum(['PIECE', 'PACK']),
   unitLabel: z.string().trim().min(1).max(50),
   pricePaise: z.number().int().min(0).max(100000000),
-  imageUrl: z.string().max(500).regex(/^\/uploads\/[a-f0-9-]+\.(jpg|png|webp)$/).nullable().optional(),
+  imageUrl: z.string().max(500).regex(/^(\/uploads\/[a-f0-9-]+\.(jpg|png|webp)|\/product-images\/[a-z0-9-]+\.jpg)$/).nullable().optional(),
   customizationOptions: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
   active: z.boolean().optional(),
 }).strict().refine((p) => p.category !== 'OFFAL' || p.unit === 'PIECE', { message: 'Offal must be sold by piece.' });

@@ -24,6 +24,7 @@ export function createApp(db, config) {
   app.use(express.json({ limit: '64kb' }));
   app.get('/health', (_req, res) => res.json({ ok: true }));
   app.use('/uploads', express.static(resolve(config.uploadDir), { dotfiles: 'deny', index: false, fallthrough: false, setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') }));
+  app.use('/product-images', express.static(resolve('assets/product-images'), { dotfiles: 'deny', index: false, fallthrough: false, setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') }));
   const auth = createAuth(db, config.jwtSecret);
   app.use('/api/v1/auth', authRoutes(db, auth, config.jwtSecret));
   app.use('/api/v1/payments', paymentRoutes(db, auth, config));

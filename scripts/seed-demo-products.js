@@ -15,7 +15,8 @@ try {
   for (const [name, description, category, pricePaise, customizationOptions = []] of products) {
     const existing = await db.product.findFirst({ where: { name } });
     const breedSource = category === 'MUTTON' ? 'VELLADU' : category === 'LAMB' ? 'SEMBARI_AADU' : null;
-    const data = { description, category, breedSource, unit: category === 'OFFAL' ? 'PIECE' : 'PACK', unitLabel: category === 'OFFAL' ? 'piece' : '500 g pack', pricePaise, customizationOptions, active: true };
+    const imageUrl = category === 'CHICKEN' ? '/product-images/chicken-photo.jpg' : category === 'OFFAL' ? '/product-images/offal-photo.jpg' : '/product-images/lamb-photo.jpg';
+    const data = { description, category, breedSource, unit: category === 'OFFAL' ? 'PIECE' : 'PACK', unitLabel: category === 'OFFAL' ? 'piece' : '500 g pack', pricePaise, customizationOptions, imageUrl, active: true };
     if (existing) await db.product.update({ where: { id: existing.id }, data });
     else await db.product.create({ data: { name, ...data } });
   }
