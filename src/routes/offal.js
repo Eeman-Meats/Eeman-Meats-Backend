@@ -13,7 +13,7 @@ export function offalRoutes(db, auth) {
     const window = saleWindow(now);
     res.set('Cache-Control', 'no-store');
     if (!window.open) return res.json({ data: { serverNow: now, saleDate: window.date.toISOString().slice(0, 10), open: false, opensAt: window.nextOpen, closesAt: null, products: [] } });
-    const products = await db.product.findMany({ where: { category: 'OFFAL', active: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true, imageUrl: true, unitLabel: true, pricePaise: true } });
+    const products = await db.product.findMany({ where: { category: 'OFFAL', active: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true, imageUrl: true, unitLabel: true, pricePaise: true, breedSource: true } });
     const ids = products.map((p) => p.id);
     const orderWhere = { kind: 'OFFAL', status: { in: ['PLACED', 'DELIVERED'] }, createdAt: { gte: window.start, lte: now } };
     const [stock, lines, reservations] = await Promise.all([
@@ -44,6 +44,7 @@ export function offalRoutes(db, auth) {
     const date = new Date(`${input.saleDate}T00:00:00.000Z`);
     if (date.toISOString().slice(0, 10) !== input.saleDate) throw new ApiError(400, 'INVALID_DATE', 'Invalid sale date.');
     const now = await serverNow(db);
+    if (indiaDay(now).getTime() !== date.getTime() || now < new Date(date.getTime() + (60 - 330) * 60 * 1000) || now >= new Date(date.getTime() + (9 * 60 - 330) * 60 * 1000)) throw new ApiError(409, 'STOCK_UPLOAD_CLOSED', 'Today’s offal stock can be uploaded from 1:00 AM until 9:00 AM India time.');
     if (date < indiaDay(now)) throw new ApiError(400, 'PAST_DATE', 'Stock cannot be set for a past date.');
     const product = await db.product.findUnique({ where: { id: input.productId } });
     if (!product || product.category !== 'OFFAL' || product.unit !== 'PIECE') throw new ApiError(400, 'INVALID_PRODUCT', 'Select an offal product sold by piece.');

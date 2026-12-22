@@ -3,10 +3,12 @@ import { z } from 'zod';
 import { ApiError } from '../lib/errors.js';
 
 const category = z.enum(['CHICKEN', 'MUTTON', 'LAMB', 'OFFAL']);
+const breedSource = z.enum(['VELLADU', 'SEMBARI_AADU']);
 const createProduct = z.object({
   name: z.string().trim().min(1).max(150),
   description: z.string().trim().max(5000),
   category,
+  breedSource: breedSource.nullable().optional(),
   unit: z.enum(['PIECE', 'PACK']),
   unitLabel: z.string().trim().min(1).max(50),
   pricePaise: z.number().int().min(0).max(100000000),
@@ -48,7 +50,7 @@ export function productRoutes(db, auth) {
   });
   router.patch('/:id', auth.authenticate, auth.admin, async (req, res) => {
     const id = z.uuid().parse(req.params.id);
-    const input = createProduct.safeParse({ ...(await db.product.findUniqueOrThrow({ where: { id }, select: { name: true, description: true, category: true, unit: true, unitLabel: true, pricePaise: true, imageUrl: true, customizationOptions: true, active: true } })), ...req.body });
+    const input = createProduct.safeParse({ ...(await db.product.findUniqueOrThrow({ where: { id }, select: { name: true, description: true, category: true, breedSource: true, unit: true, unitLabel: true, pricePaise: true, imageUrl: true, customizationOptions: true, active: true } })), ...req.body });
     if (!input.success) throw input.error;
     const product = await db.product.update({ where: { id }, data: input.data });
     res.json({ data: product });

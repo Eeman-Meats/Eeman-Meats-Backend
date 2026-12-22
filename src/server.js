@@ -3,11 +3,13 @@ import { createDb } from './lib/db.js';
 import { attemptRefund } from './routes/payments.js';
 import { createApp } from './app.js';
 import { logger } from './lib/logger.js';
+import { createOffalLive } from './lib/offal-live.js';
 
 const config = loadConfig();
 const db = createDb(config.databaseUrl);
 await db.$connect();
 const server = createApp(db, config).listen(config.port, () => logger.info('server.started', { port: config.port, environment: process.env.NODE_ENV || 'development' }));
+const stopOffalLive = createOffalLive(server, db);
 // Retry persisted refunds with the same provider idempotency key after failures/restarts.
 let refundWorkerBusy = false;
 const refundTimer = setInterval(async () => {
@@ -25,6 +27,7 @@ async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   clearInterval(refundTimer);
+  stopOffalLive();
   server.close(async () => { await db.$disconnect(); process.exit(0); });
   setTimeout(() => process.exit(1), 10000).unref();
 }

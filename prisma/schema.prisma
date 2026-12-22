@@ -27,6 +27,12 @@ enum ProductUnit {
   @@schema("eeman_api")
 }
 
+enum BreedSource {
+  VELLADU
+  SEMBARI_AADU
+  @@schema("eeman_api")
+}
+
 enum OrderKind {
   REGULAR
   OFFAL
@@ -128,6 +134,7 @@ model Product {
   name         String          @db.VarChar(150)
   description  String          @db.Text
   category     ProductCategory
+  breedSource  BreedSource?
   unit         ProductUnit
   unitLabel    String          @db.VarChar(50)
   pricePaise   Int

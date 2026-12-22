@@ -38,8 +38,9 @@ const products = [
 try {
   for (const [name, description, category, unit, unitLabel, pricePaise, customizationOptions = []] of products) {
     const existing = await db.product.findFirst({ where: { name } });
-    if (existing) await db.product.update({ where: { id: existing.id }, data: { description, category, unit, unitLabel, pricePaise, customizationOptions, active: true } });
-    else await db.product.create({ data: { name, description, category, unit, unitLabel, pricePaise, customizationOptions, active: true } });
+    const breedSource = category === 'MUTTON' ? 'VELLADU' : category === 'LAMB' ? 'SEMBARI_AADU' : null;
+    if (existing) await db.product.update({ where: { id: existing.id }, data: { description, category, breedSource, unit, unitLabel, pricePaise, customizationOptions, active: true } });
+    else await db.product.create({ data: { name, description, category, breedSource, unit, unitLabel, pricePaise, customizationOptions, active: true } });
   }
   console.log(`Seeded ${products.length} demo products.`);
 } finally { await db.$disconnect(); }
