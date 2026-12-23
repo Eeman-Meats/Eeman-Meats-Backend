@@ -19,7 +19,7 @@ export function createApp(db, config) {
   app.disable('x-powered-by');
   app.use(requestLogger());
   app.use(helmet());
-  app.use(cors({ origin: (origin, callback) => callback(null, !origin || config.corsOrigins.includes(origin)), methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }));
+  app.use(cors({ origin: (origin, callback) => callback(null, !origin || config.corsOrigins.includes('*') || config.corsOrigins.includes(origin)), methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }));
   app.post('/api/v1/payments/webhook', ...paymentWebhook(db, config));
   app.use(express.json({ limit: '64kb' }));
   app.get('/health', (_req, res) => res.json({ ok: true }));
