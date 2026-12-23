@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { ApiError } from '../lib/errors.js';
 import { reservedPieces, lockStock } from '../lib/reservations.js';
-import { deliveryDate, saleWindow, serverNow } from '../lib/time.js';
+import { deliveryDate, saleWindow, serverNow, offalTestMode } from '../lib/time.js';
 
 const inputSchema = z.object({
   addressId: z.uuid(),
@@ -90,8 +90,8 @@ export function orderRoutes(db, auth, config) {
               WHERE "productId" = ${line.productId}::uuid AND "saleDate" = ${dateKey}::date
                 AND "sold" + ${line.quantity} + ${reserved} <= "allocated"
                 AND (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date = ${dateKey}::date
-                AND (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::time >= TIME '06:00'
-                AND (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::time < TIME '09:00'
+                AND (${offalTestMode} OR ((clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::time >= TIME '06:00'
+                AND (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::time < TIME '09:00'))
               RETURNING "id"`;
             if (!updated.length) {
               const current = await serverNow(tx);
