@@ -115,6 +115,7 @@ model Address {
   userId      String   @db.Uuid
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   label       String   @db.VarChar(60)
+  icon        String   @default("pin") @db.VarChar(20)
   recipient   String   @db.VarChar(120)
   phone       String   @db.VarChar(20)
   line1       String   @db.VarChar(200)

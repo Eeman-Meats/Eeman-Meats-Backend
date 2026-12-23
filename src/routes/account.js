@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ApiError } from '../lib/errors.js';
 
 const addressSchema = z.object({
-  label: z.string().trim().min(1).max(60), recipient: z.string().trim().min(1).max(120), phone: z.string().trim().min(8).max(20),
+  label: z.string().trim().min(1).max(60), icon: z.enum(['home', 'work', 'heart', 'pin']).optional(), recipient: z.string().trim().min(1).max(120), phone: z.string().trim().min(8).max(20),
   line1: z.string().trim().min(1).max(200), line2: z.string().trim().max(200).nullable().optional(),
   city: z.string().trim().min(1).max(100), postalCode: z.string().trim().min(3).max(12),
   instructions: z.string().trim().max(500).nullable().optional(), isDefault: z.boolean().optional(),
