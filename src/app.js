@@ -11,6 +11,7 @@ import { orderRoutes } from './routes/orders.js';
 import { paymentRoutes, paymentWebhook } from './routes/payments.js';
 import { settingsRoutes } from './routes/settings.js';
 import { uploadRoutes } from './routes/uploads.js';
+import { dashboardRoutes } from './routes/dashboard.js';
 import { errorHandler } from './lib/errors.js';
 import { requestLogger } from './lib/logger.js';
 
@@ -34,6 +35,7 @@ export function createApp(db, config) {
   app.use('/api/v1/account', accountRoutes(db, auth));
   app.use('/api/v1/orders', orderRoutes(db, auth, config));
   app.use('/api/v1/uploads', uploadRoutes(auth, config.uploadDir));
+  app.use('/api/v1/admin/dashboard', dashboardRoutes(db, auth));
   app.use((_req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Endpoint not found.' } }));
   app.use(errorHandler);
   return app;
