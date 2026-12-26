@@ -5,7 +5,7 @@ import { createHmac } from 'node:crypto';
 import { createApp } from '../src/app.js';
 
 const url = process.env.TEST_DATABASE_URL;
-if (!url || !url.includes('127.0.0.1:55432/eeman_test2')) throw new Error('Tests require the isolated local test database.');
+if (!url || (!url.includes('127.0.0.1:55432/eeman_test2') && process.env.ALLOW_REMOTE_TEST_DATABASE !== 'true')) throw new Error('Tests require the isolated test database. Set ALLOW_REMOTE_TEST_DATABASE=true only for an explicitly dedicated remote test database.');
 const db = createDb(url);
 let paymentOrders = new Map(); let paymentSequence = 0;
 const paymentClient = { createOrder: async ({amountPaise}) => { const id=`order_Test${++paymentSequence}`; paymentOrders.set(id,amountPaise); return { id, amount:amountPaise, currency:'INR' }; }, fetchPayment: async (id) => { const orderId=id.replace('pay_', 'order_'); return { id, order_id:orderId, status:'captured', captured:true, currency:'INR', amount:paymentOrders.get(orderId), amount_refunded:0 }; }, refundPayment: async (id,amount) => ({id:`rfnd_${id}`,payment_id:id,amount,status:'processed'}) };
