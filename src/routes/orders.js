@@ -32,6 +32,11 @@ const transitions = {
   DELIVERED: [],
   CANCELLED: [],
 };
+function paymentStatus(status, method) {
+  if (method === 'CASH_ON_DELIVERY') return 'UNPAID';
+  if (status === 'CONFIRMED') return 'PAID';
+  return status || 'PENDING';
+}
 
 function hashRequest(input) {
   return createHash('sha256').update(JSON.stringify({ addressId: input.addressId, paymentMethod: input.paymentMethod, note: input.note || '', items: [...input.items].sort((a, b) => a.productId.localeCompare(b.productId)) })).digest('hex');
@@ -65,7 +70,7 @@ export function orderRoutes(db, auth, config) {
     ]);
     const checkouts = await db.paymentCheckout.findMany({ where: { orderId: { in: orders.map((order) => order.id) } }, select: { orderId: true, status: true } });
     const paymentByOrder = new Map(checkouts.map((checkout) => [checkout.orderId, checkout.status]));
-    const data = orders.map(({ requestHash, user, ...order }) => ({ ...order, customer: user, paymentStatus: order.paymentMethod === 'CASH_ON_DELIVERY' ? 'UNPAID' : (paymentByOrder.get(order.id) || 'PENDING') })).filter((order) => !query.paymentStatus || order.paymentStatus === query.paymentStatus);
+    const data = orders.map(({ requestHash, user, ...order }) => ({ ...order, customer: user, paymentStatus: paymentStatus(paymentByOrder.get(order.id), order.paymentMethod) })).filter((order) => !query.paymentStatus || order.paymentStatus === query.paymentStatus);
     res.json({ data, pagination: { total, limit: query.limit, offset: query.offset } });
   });
   router.get('/admin/:id', auth.admin, async (req, res) => {
@@ -74,7 +79,7 @@ export function orderRoutes(db, auth, config) {
     if (!order) throw new ApiError(404, 'NOT_FOUND', 'Order not found.');
     const checkout = await db.paymentCheckout.findUnique({ where: { orderId: id }, select: { status: true, razorpayOrderId: true, paymentId: true, refundId: true } });
     const { requestHash: _, user, ...safe } = order;
-    res.json({ data: { ...safe, customer: user, payment: checkout ? { ...checkout, paymentStatus: checkout.status } : { paymentStatus: order.paymentMethod === 'CASH_ON_DELIVERY' ? 'UNPAID' : 'PENDING' } } });
+    res.json({ data: { ...safe, customer: user, payment: checkout ? { ...checkout, paymentStatus: paymentStatus(checkout.status, order.paymentMethod) } : { paymentStatus: paymentStatus(undefined, order.paymentMethod) } } });
   });
   router.patch('/admin/:id/status', auth.admin, async (req, res) => {
     const id = z.uuid().parse(req.params.id);
