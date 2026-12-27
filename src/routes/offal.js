@@ -13,7 +13,7 @@ export function offalRoutes(db, auth) {
     const window = saleWindow(now);
     res.set('Cache-Control', 'no-store');
     if (!window.open) return res.json({ data: { serverNow: now, saleDate: window.date.toISOString().slice(0, 10), open: false, opensAt: window.nextOpen, closesAt: null, products: [] } });
-    const products = await db.product.findMany({ where: { category: 'OFFAL', active: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true, imageUrl: true, unitLabel: true, pricePaise: true, customizationOptions: true } });
+    const products = await db.product.findMany({ where: { category: 'OFFAL', active: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true, imageUrl: true, unitLabel: true, pricePaise: true, customizationOptions: true, customizationRequired: true, specialRequestEnabled: true } });
     const ids = products.map((p) => p.id);
     const orderWhere = { kind: 'OFFAL', status: { in: ['PLACED', 'DELIVERED'] }, createdAt: { gte: window.start, lte: now } };
     const [stock, lines, reservations] = await Promise.all([

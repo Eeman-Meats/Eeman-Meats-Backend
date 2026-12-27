@@ -70,7 +70,9 @@ export function orderRoutes(db, auth, config) {
         const byId = new Map(products.map((p) => [p.id, p]));
         const lines = [...input.items].sort((a, b) => a.productId.localeCompare(b.productId)).map((item) => {
           const p = byId.get(item.productId);
-          if (p.customizationOptions.length && (!item.customizationOption || !p.customizationOptions.includes(item.customizationOption))) throw new ApiError(400, 'CUSTOMIZATION_REQUIRED', `${p.name} requires a valid cut-size selection.`);
+          if (item.customizationOption && (!p.customizationOptions.includes(item.customizationOption))) throw new ApiError(400, 'INVALID_CUSTOMIZATION', `${p.name} does not support that option.`);
+          if (p.customizationOptions.length && p.customizationRequired && !item.customizationOption) throw new ApiError(400, 'CUSTOMIZATION_REQUIRED', `${p.name} requires a valid selection.`);
+          if (!p.customizationOptions.length && item.customizationOption) throw new ApiError(400, 'INVALID_CUSTOMIZATION', `${p.name} does not support customization.`);
           if (p.category === 'OFFAL' && p.unit !== 'PIECE') throw new ApiError(409, 'INVALID_PRODUCT', 'Offal must be sold by piece.');
           return { productId: p.id, productName: p.name, unitLabel: p.unitLabel, unitPricePaise: p.pricePaise, quantity: item.quantity, lineTotalPaise: p.pricePaise * item.quantity, note: item.note || null, customizationOption: item.customizationOption || null };
         });

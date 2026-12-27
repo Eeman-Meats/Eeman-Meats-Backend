@@ -14,6 +14,8 @@ const createProduct = z.object({
   pricePaise: z.number().int().min(0).max(100000000),
   imageUrl: z.string().max(500).regex(/^(\/uploads\/[a-f0-9-]+\.(jpg|png|webp)|\/product-images\/[a-z0-9-]+\.jpg)$/).nullable().optional(),
   customizationOptions: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+  customizationRequired: z.boolean().optional(),
+  specialRequestEnabled: z.boolean().optional(),
   active: z.boolean().optional(),
 }).strict().refine((p) => p.category !== 'OFFAL' || p.unit === 'PIECE', { message: 'Offal must be sold by piece.' });
 
@@ -50,7 +52,7 @@ export function productRoutes(db, auth) {
   });
   router.patch('/:id', auth.authenticate, auth.admin, async (req, res) => {
     const id = z.uuid().parse(req.params.id);
-    const input = createProduct.safeParse({ ...(await db.product.findUniqueOrThrow({ where: { id }, select: { name: true, description: true, category: true, breedSource: true, unit: true, unitLabel: true, pricePaise: true, imageUrl: true, customizationOptions: true, active: true } })), ...req.body });
+    const input = createProduct.safeParse({ ...(await db.product.findUniqueOrThrow({ where: { id }, select: { name: true, description: true, category: true, breedSource: true, unit: true, unitLabel: true, pricePaise: true, imageUrl: true, customizationOptions: true, customizationRequired: true, specialRequestEnabled: true, active: true } })), ...req.body });
     if (!input.success) throw input.error;
     const product = await db.product.update({ where: { id }, data: input.data });
     res.json({ data: product });
