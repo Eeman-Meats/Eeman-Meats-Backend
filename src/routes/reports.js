@@ -4,6 +4,15 @@ import { ApiError } from '../lib/errors.js';
 const DAY = 86400000, OFFSET = 330 * 60000;
 export function reportRoutes(db, auth) {
   const router = Router(); router.use(auth.authenticate, auth.admin);
+  router.get(['/audit-export', '/stock-audit-export'], async (req, res) => {
+    const q = z.object({ from: z.iso.date(), to: z.iso.date(), actorId: z.uuid().optional() }).parse(req.query);
+    const start = new Date(`${q.from}T00:00:00Z`), end = new Date(`${q.to}T00:00:00Z`);
+    if (end < start || end - start > 365 * DAY) throw new ApiError(400, 'INVALID_RANGE', 'Choose a date range of at most 366 days.');
+    const where = { createdAt: { gte: new Date(start.getTime() - OFFSET), lt: new Date(end.getTime() + DAY - OFFSET) }, ...(q.actorId && { actorId: q.actorId }) };
+    const stock = req.path === '/stock-audit-export';
+    const items = stock ? await db.offalStockAudit.findMany({ where, include: { actor: { select: { id: true, name: true } }, product: { select: { name: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }) : await db.adminAudit.findMany({ where, include: { actor: { select: { id: true, name: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
+    res.set('Cache-Control', 'no-store').json({ data: { items, total: items.length } });
+  });
   router.get('/', async (req, res) => {
     const { from, to } = z.object({ from: z.iso.date(), to: z.iso.date() }).parse(req.query);
     const start = new Date(`${from}T00:00:00Z`), end = new Date(`${to}T00:00:00Z`);

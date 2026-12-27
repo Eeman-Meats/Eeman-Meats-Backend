@@ -37,7 +37,7 @@ export function createApp(db, config) {
   app.use('/api/v1/offal', offalRoutes(db, auth));
   app.use('/api/v1/account', accountRoutes(db, auth));
   app.use('/api/v1/orders', orderRoutes(db, auth, config));
-  app.use('/api/v1/uploads', uploadRoutes(auth, config.uploadDir));
+  app.use('/api/v1/uploads', uploadRoutes(auth, config.uploadDir, db));
   app.use('/api/v1/admin/dashboard', dashboardRoutes(db, auth));
   app.use('/api/v1/admin/monitoring', monitoringRoutes(db, auth));
   app.use('/api/v1/admin/reports', reportRoutes(db, auth));
