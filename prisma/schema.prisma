@@ -72,9 +72,23 @@ model User {
   orders       Order[]
   settings     UserSettings?
   offalStockAudits OffalStockAudit[]
+  adminAudits AdminAudit[]
   sessions     Session[]
   passwordResetTokens PasswordResetToken[]
   phoneVerifications PhoneVerification[]
+  @@schema("eeman_api")
+}
+
+model AdminAudit {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String   @db.Uuid
+  actor     User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action    String   @db.VarChar(60)
+  targetId  String   @db.VarChar(80)
+  before    Json?
+  after     Json?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([createdAt, actorId])
   @@schema("eeman_api")
 }
 

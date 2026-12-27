@@ -47,19 +47,17 @@ export function productRoutes(db, auth) {
   });
   router.post('/', auth.authenticate, auth.admin, async (req, res) => {
     const input = createProduct.parse(req.body);
-    const product = await db.product.create({ data: input });
+    const product = await db.$transaction(async (tx) => { const product = await tx.product.create({ data: input }); await tx.adminAudit.create({ data: { actorId: req.user.id, action: 'PRODUCT_CREATED', targetId: product.id, after: JSON.parse(JSON.stringify(product)) } }); return product; });
     res.status(201).json({ data: product });
   });
   router.patch('/:id', auth.authenticate, auth.admin, async (req, res) => {
     const id = z.uuid().parse(req.params.id);
-    const input = createProduct.safeParse({ ...(await db.product.findUniqueOrThrow({ where: { id }, select: { name: true, description: true, category: true, breedSource: true, unit: true, unitLabel: true, pricePaise: true, imageUrl: true, customizationOptions: true, customizationRequired: true, specialRequestEnabled: true, active: true } })), ...req.body });
-    if (!input.success) throw input.error;
-    const product = await db.product.update({ where: { id }, data: input.data });
+    const product = await db.$transaction(async (tx) => { const before = await tx.product.findUniqueOrThrow({ where: { id } }); const { id: ignoredId, createdAt, updatedAt, ...fields } = before; const input = createProduct.safeParse({ ...fields, ...req.body }); if (!input.success) throw input.error; const product = await tx.product.update({ where: { id }, data: input.data }); await tx.adminAudit.create({ data: { actorId: req.user.id, action: 'PRODUCT_UPDATED', targetId: id, before: JSON.parse(JSON.stringify(before)), after: JSON.parse(JSON.stringify(product)) } }); return product; });
     res.json({ data: product });
   });
   router.delete('/:id', auth.authenticate, auth.admin, async (req, res) => {
     const id = z.uuid().parse(req.params.id);
-    const product = await db.product.update({ where: { id }, data: { active: false } });
+    const product = await db.$transaction(async (tx) => { const before = await tx.product.findUniqueOrThrow({ where: { id } }); const product = await tx.product.update({ where: { id }, data: { active: false } }); await tx.adminAudit.create({ data: { actorId: req.user.id, action: 'PRODUCT_DEACTIVATED', targetId: id, before: JSON.parse(JSON.stringify(before)), after: JSON.parse(JSON.stringify(product)) } }); return product; });
     res.json({ data: product });
   });
   return router;

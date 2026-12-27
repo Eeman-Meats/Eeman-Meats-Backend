@@ -95,7 +95,7 @@ export function orderRoutes(db, auth, config) {
     const order = await db.order.findUnique({ where: { id }, select: { id: true, status: true } });
     if (!order) throw new ApiError(404, 'NOT_FOUND', 'Order not found.');
     if (!transitions[order.status].includes(status)) throw new ApiError(409, 'INVALID_STATUS_TRANSITION', `Cannot move an order from ${order.status} to ${status}.`);
-    const updated = await db.order.update({ where: { id }, data: { status }, include: { items: true } });
+    const updated = await db.$transaction(async (tx) => { const changed = await tx.order.updateMany({ where: { id, status: order.status }, data: { status } }); if (!changed.count) throw new ApiError(409, 'ORDER_CHANGED', 'Order status changed. Refresh and try again.'); await tx.adminAudit.create({ data: { actorId: req.user.id, action: 'ORDER_STATUS_CHANGED', targetId: id, before: { status: order.status }, after: { status } } }); return tx.order.findUniqueOrThrow({ where: { id }, include: { items: true } }); });
     const { requestHash: _, ...safe } = updated;
     res.json({ data: safe });
   });

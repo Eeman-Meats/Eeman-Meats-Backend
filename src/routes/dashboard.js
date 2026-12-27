@@ -28,8 +28,8 @@ export function dashboardRoutes(db, auth) {
     const range = dateRange(query, now);
     const tomorrow = new Date(range.today.getTime() + DAY);
     const [orders, products, stock] = await Promise.all([
-      db.order.findMany({ where: { createdAt: { gte: range.fromDate, lt: range.toDate } }, include: { items: true }, orderBy: { createdAt: 'desc' }, take: 500 }),
-      db.product.findMany({ where: { active: true }, select: { id: true, name: true, category: true, pricePaise: true, unitLabel: true } }),
+      db.order.findMany({ where: { createdAt: { gte: range.fromDate, lt: range.toDate } }, include: { items: true }, orderBy: { createdAt: 'desc' } }),
+      db.product.findMany({ select: { id: true, name: true, category: true, pricePaise: true, unitLabel: true } }),
       db.offalDailyStock.findMany({ where: { saleDate: range.today }, include: { product: { select: { id: true, name: true } } } }),
     ]);
     const productMap = new Map(products.map((product) => [product.id, product]));
