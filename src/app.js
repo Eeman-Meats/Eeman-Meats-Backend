@@ -26,6 +26,7 @@ export function createApp(db, config) {
   app.post('/api/v1/payments/webhook', ...paymentWebhook(db, config));
   app.use(express.json({ limit: '64kb' }));
   app.get('/health', (_req, res) => res.json({ ok: true }));
+  app.get('/ready', async (_req, res) => { try { await db.$queryRaw`SELECT 1`; res.set('Cache-Control', 'no-store').json({ ok: true, database: 'available' }); } catch { res.set('Cache-Control', 'no-store').status(503).json({ ok: false, database: 'unavailable' }); } });
   const imageHeaders = (res) => { res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'); };
   app.use('/uploads', express.static(resolve(config.uploadDir), { dotfiles: 'deny', index: false, fallthrough: false, setHeaders: imageHeaders }));
   app.use('/product-images', express.static(resolve('assets/product-images'), { dotfiles: 'deny', index: false, fallthrough: false, setHeaders: imageHeaders }));

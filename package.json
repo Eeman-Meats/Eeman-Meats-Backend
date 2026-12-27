@@ -13,6 +13,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:validate": "prisma validate",
+    "production:preflight": "node scripts/production-preflight.mjs",
     "seed:offal-test": "node scripts/seed-offal-test-stock.js"
   },
   "dependencies": {
