@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 test -f .env || { echo 'Missing .env' >&2; exit 1; }
 test -z "$(git status --porcelain)" || { echo 'Working tree is not clean; resolve it before deploying.' >&2; exit 1; }
@@ -20,7 +21,7 @@ test ! -e "$backup" || { echo 'Backup target already exists.' >&2; exit 1; }
 pg_dump "${DATABASE_URL%%\?*}" --format=custom --file="$backup"
 test -s "$backup"
 echo "Database backup created: $backup"
-npm ci
+npm ci --include=dev
 npm run db:generate
 npm run db:validate
 npm run db:migrate
