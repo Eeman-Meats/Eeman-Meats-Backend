@@ -21,6 +21,7 @@ export function deliveryDate(now, kind) {
   return kind === 'OFFAL' ? date : new Date(date.getTime() + DAY);
 }
 export async function serverNow(db) {
+  if (process.env.TEST_CLOCK_NOW) return new Date(process.env.TEST_CLOCK_NOW);
   const rows = await db.$queryRaw`SELECT clock_timestamp() AS now`;
   return rows[0].now;
 }

@@ -84,14 +84,15 @@ export function orderRoutes(db, auth, config) {
             const dateKey = window.date.toISOString().slice(0, 10);
             await lockStock(tx, line.productId, dateKey);
             const reserved = await reservedPieces(tx, line.productId, dateKey);
+            const stockNow = await serverNow(tx);
             const updated = await tx.$queryRaw`
               UPDATE "eeman_api"."OffalDailyStock"
-              SET "sold" = "sold" + ${line.quantity}, "updatedAt" = clock_timestamp()
+              SET "sold" = "sold" + ${line.quantity}, "updatedAt" = ${stockNow}
               WHERE "productId" = ${line.productId}::uuid AND "saleDate" = ${dateKey}::date
                 AND "sold" + ${line.quantity} + ${reserved} <= "allocated"
-                AND (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date = ${dateKey}::date
-                AND (${offalTestMode} OR ((clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::time >= TIME '06:00'
-                AND (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::time < TIME '09:00'))
+                AND (${stockNow} AT TIME ZONE 'Asia/Kolkata')::date = ${dateKey}::date
+                AND (${offalTestMode} OR ((${stockNow} AT TIME ZONE 'Asia/Kolkata')::time >= TIME '06:00'
+                AND (${stockNow} AT TIME ZONE 'Asia/Kolkata')::time < TIME '09:00'))
               RETURNING "id"`;
             if (!updated.length) {
               const current = await serverNow(tx);

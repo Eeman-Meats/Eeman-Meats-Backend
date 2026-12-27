@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createDb } from '../src/lib/db.js';
 import { createHmac } from 'node:crypto';
 import { createApp } from '../src/app.js';
+import { serverNow } from '../src/lib/time.js';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url || (!url.includes('127.0.0.1:55432/eeman_test2') && process.env.ALLOW_REMOTE_TEST_DATABASE !== 'true')) throw new Error('Tests require the isolated test database. Set ALLOW_REMOTE_TEST_DATABASE=true only for an explicitly dedicated remote test database.');
@@ -17,14 +18,13 @@ async function api(path, { method = 'GET', body, token, key } = {}) {
  const response = await fetch(base + path, { method, headers: { ...(body && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }), ...(key && { 'Idempotency-Key': key }) }, ...(body && { body: JSON.stringify(body) }) });
  return { status: response.status, body: response.status === 204 ? null : await response.json() };
 }
-async function clock(value) { await db.$executeRaw`UPDATE eeman_api.test_clock SET instant = ${new Date(value)}`; }
+async function clock(value) { process.env.TEST_CLOCK_NOW = value; }
 test('authentication, ordering windows, stock concurrency and anonymous activity', async () => {
  try {
   await db.stockReservation.deleteMany(); await db.paymentCheckout.deleteMany();
   await db.orderItem.deleteMany(); await db.order.deleteMany(); await db.favorite.deleteMany(); await db.offalDailyStock.deleteMany(); await db.product.deleteMany(); await db.address.deleteMany(); await db.session.deleteMany(); await db.userSettings.deleteMany(); await db.user.deleteMany();
   await clock('2026-12-16T02:30:00.000Z');
-  const clockResult = await db.$queryRaw`SELECT clock_timestamp() as now`;
-  assert.equal(clockResult[0].now.toISOString(), '2026-12-16T02:30:00.000Z');
+  assert.equal((await serverNow(db)).toISOString(), '2026-12-16T02:30:00.000Z');
   await db.storeSettings.update({ where: { id: 1 }, data: { deliveryFeePaise: 2900, freeDeliveryThresholdPaise: 50000 } });
   const reg = await api('/auth/register', { method:'POST', body:{ name:'Test One', phone:'9876543210', password:'password123' } });
   assert.equal(reg.status,201,JSON.stringify(reg.body)); const token=reg.body.data.token; const user=reg.body.data.user;
@@ -145,5 +145,5 @@ test('authentication, ordering windows, stock concurrency and anonymous activity
   const reset = await api('/auth/password/reset/confirm',{method:'POST',body:{phone:'9876543210',token:resetRequest.body.data.debugToken,password:'newpassword123'}}); assert.equal(reset.status,200);
   assert.equal((await api('/account/me',{token})).status,401);
   const relogin = await api('/auth/login',{method:'POST',body:{phone:'9876543210',password:'newpassword123'}}); assert.equal(relogin.status,200);
- } finally { server.close(); await db.$disconnect(); }
+ } finally { delete process.env.TEST_CLOCK_NOW; server.close(); await db.$disconnect(); }
 });
