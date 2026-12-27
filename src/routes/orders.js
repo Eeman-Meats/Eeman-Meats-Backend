@@ -57,7 +57,7 @@ export function orderRoutes(db, auth, config) {
       ...(query.status && { status: query.status }),
       ...(query.paymentMethod && { paymentMethod: query.paymentMethod }),
       ...(query.deliveryDate && { deliveryDate: new Date(`${query.deliveryDate}T00:00:00.000Z`) }),
-      ...(query.search && z.uuid().safeParse(query.search).success ? { id: query.search } : {}),
+      ...(query.search ? (z.uuid().safeParse(query.search).success ? { id: query.search } : { user: { phone: { contains: query.search } } }) : {}),
     };
     const [orders, total] = await Promise.all([
       db.order.findMany({ where, include: { items: true, user: { select: { name: true, phone: true } } }, orderBy: [{ deliveryDate: 'asc' }, { createdAt: 'asc' }], take: query.limit, skip: query.offset }),
