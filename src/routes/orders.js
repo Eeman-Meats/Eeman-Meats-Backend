@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { ApiError } from '../lib/errors.js';
 import { reservedPieces, lockStock } from '../lib/reservations.js';
-import { deliveryDate, saleWindow, serverNow, offalTestMode } from '../lib/time.js';
+import { deliveryDate, indiaDay, saleWindow, serverNow, offalTestMode } from '../lib/time.js';
 
 const inputSchema = z.object({
   addressId: z.uuid(),
@@ -50,6 +50,14 @@ function replay(order, hash) {
 export function orderRoutes(db, auth, config) {
   const router = Router();
   router.use(auth.authenticate);
+  router.get('/admin-deliveries', auth.admin, async (req, res) => {
+    const query = z.object({ date: z.iso.date().optional(), kind: z.enum(['REGULAR', 'OFFAL']).optional() }).parse(req.query);
+    const date = query.date ? new Date(`${query.date}T00:00:00.000Z`) : indiaDay(await serverNow(db));
+    const orders = await db.order.findMany({ where: { deliveryDate: date, ...(query.kind && { kind: query.kind }) }, select: { id: true, kind: true, status: true, deliveryDate: true, addressSnapshot: true, totalPaise: true, deliveryPaise: true, paymentMethod: true, items: { select: { productName: true, quantity: true, unitLabel: true, customizationOption: true, note: true } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    const counts = { delivered: 0, pending: 0, cancelled: 0 };
+    for (const order of orders) { if (order.status === 'DELIVERED') counts.delivered++; else if (order.status === 'CANCELLED') counts.cancelled++; else counts.pending++; }
+    res.json({ data: { date: date.toISOString().slice(0, 10), window: '10:00 AM–12:00 PM', counts, totalPaise: orders.filter((o) => o.status !== 'CANCELLED').reduce((sum, o) => sum + o.totalPaise, 0), orders } });
+  });
   router.get('/', async (req, res) => {
     const query = z.object({ limit: z.coerce.number().int().min(1).max(100).default(30), offset: z.coerce.number().int().min(0).max(10000).default(0) }).parse(req.query);
     const orders = await db.order.findMany({ where: { userId: req.user.id }, include: { items: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: query.limit, skip: query.offset });
