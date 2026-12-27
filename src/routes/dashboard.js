@@ -16,7 +16,7 @@ function dateRange(query, now) {
   const to = query.to || defaultTo;
   const fromDate = utcStart(from);
   const toDate = new Date(utcStart(to).getTime() + DAY);
-  if (fromDate > toDate) throw new z.ZodError([]);
+  if (fromDate >= toDate) throw new z.ZodError([]);
   return { from, to, fromDate, toDate, today };
 }
 
@@ -43,7 +43,7 @@ export function dashboardRoutes(db, auth) {
       const dayOrders = validOrders.filter((order) => createdOn(order) === key);
       salesTrend.push({ date: key, orders: dayOrders.length, revenuePaise: dayOrders.reduce((sum, order) => sum + order.totalPaise, 0) });
     }
-    const statusCounts = Object.fromEntries(['PLACED', 'DELIVERED', 'CANCELLED'].map((status) => [status, orders.filter((order) => order.status === status).length]));
+    const statusCounts = Object.fromEntries(['PLACED', 'CONFIRMED', 'PACKING', 'READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'].map((status) => [status, orders.filter((order) => order.status === status).length]));
     const categoryTotals = new Map();
     for (const order of validOrders) for (const item of order.items) {
       const category = productMap.get(item.productId)?.category || 'OTHER';
@@ -61,7 +61,7 @@ export function dashboardRoutes(db, auth) {
         tomorrowRegularOrders: orders.filter((order) => order.kind === 'REGULAR' && isoDate(order.deliveryDate) === tomorrowKey).length,
         todayOffalOrders: orders.filter((order) => order.kind === 'OFFAL' && isoDate(order.deliveryDate) === todayKey).length,
         revenuePaise: validOrders.reduce((sum, order) => sum + order.totalPaise, 0),
-        pendingOrders: orders.filter((order) => order.status === 'PLACED').length,
+        pendingOrders: orders.filter((order) => order.status !== 'DELIVERED' && order.status !== 'CANCELLED').length,
         lowStockProducts: lowStock.length,
       },
       salesTrend, statusCounts, categoryTotals: [...categoryTotals.values()].sort((a, b) => b.revenuePaise - a.revenuePaise), offalStock, lowStock, recentOrders,
