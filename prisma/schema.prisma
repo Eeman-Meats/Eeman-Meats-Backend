@@ -67,6 +67,7 @@ model User {
   favorites    Favorite[]
   orders       Order[]
   settings     UserSettings?
+  offalStockAudits OffalStockAudit[]
   sessions     Session[]
   passwordResetTokens PasswordResetToken[]
   phoneVerifications PhoneVerification[]
@@ -149,6 +150,7 @@ model Product {
   stocks       OffalDailyStock[]
   favorites    Favorite[]
   orderItems   OrderItem[]
+  offalStockAudits OffalStockAudit[]
   @@index([category, active])
   @@schema("eeman_api")
 }
@@ -166,6 +168,20 @@ model OffalDailyStock {
   @@index([saleDate])
   @@schema("eeman_api")
 }
+
+  model OffalStockAudit {
+    id             String   @id @default(uuid()) @db.Uuid
+    productId      String   @db.Uuid
+    product        Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+    saleDate       DateTime @db.Date
+    allocatedBefore Int
+    allocatedAfter  Int
+    actorId        String   @db.Uuid
+    actor          User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+    createdAt      DateTime @default(now()) @db.Timestamptz(3)
+    @@index([saleDate, createdAt])
+    @@schema("eeman_api")
+  }
 
 model Favorite {
   userId    String  @db.Uuid

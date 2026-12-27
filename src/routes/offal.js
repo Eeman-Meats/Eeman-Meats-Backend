@@ -8,6 +8,19 @@ const stockInput = z.object({ productId: z.uuid(), saleDate: z.iso.date(), alloc
 
 export function offalRoutes(db, auth) {
   const router = Router();
+  const stockDate = z.object({ date: z.iso.date() });
+  router.get('/stock', auth.authenticate, auth.admin, async (req, res) => {
+    const { date } = stockDate.parse(req.query);
+    const saleDate = new Date(`${date}T00:00:00.000Z`);
+    const products = await db.product.findMany({ where: { category: 'OFFAL', active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, unitLabel: true } });
+    const rows = await db.offalDailyStock.findMany({ where: { saleDate } });
+    const result = products.map((product) => { const row = rows.find((item) => item.productId === product.id); return { productId: product.id, name: product.name, unitLabel: product.unitLabel, allocated: row?.allocated ?? null, sold: row?.sold ?? 0, remaining: row ? Math.max(0, row.allocated - row.sold) : null, status: !row ? 'UNAVAILABLE' : row.allocated - row.sold > 0 ? 'AVAILABLE' : 'SOLD_OUT', lastUpdatedAt: row?.updatedAt ?? null }; });
+    res.json({ data: { saleDate: date, products: result, window: saleWindow(await serverNow(db)) } });
+  });
+  router.get('/stock/audit', auth.authenticate, auth.admin, async (req, res) => {
+    const { date } = stockDate.parse(req.query); const audits = await db.offalStockAudit.findMany({ where: { saleDate: new Date(`${date}T00:00:00.000Z`) }, include: { product: { select: { name: true } }, actor: { select: { name: true, phone: true } } }, orderBy: { createdAt: 'desc' }, take: 200 });
+    res.json({ data: audits });
+  });
   router.get('/overview', async (_req, res) => {
     const now = await serverNow(db);
     const window = saleWindow(now);
@@ -54,8 +67,17 @@ export function offalRoutes(db, auth) {
       const reserved = await reservedPieces(tx, input.productId, input.saleDate);
       const existing = await tx.offalDailyStock.findUnique({ where: { productId_saleDate: { productId: input.productId, saleDate: date } } });
       if (existing && input.allocated < existing.sold + reserved) throw new ApiError(409, 'BELOW_SOLD', 'Daily quantity cannot be lower than the quantity already ordered or reserved.');
-      return tx.offalDailyStock.upsert({ where: { productId_saleDate: { productId: input.productId, saleDate: date } }, update: { allocated: input.allocated }, create: { productId: input.productId, saleDate: date, allocated: input.allocated } });
+      const result = await tx.offalDailyStock.upsert({ where: { productId_saleDate: { productId: input.productId, saleDate: date } }, update: { allocated: input.allocated }, create: { productId: input.productId, saleDate: date, allocated: input.allocated } });
+      await tx.offalStockAudit.create({ data: { productId: input.productId, saleDate: date, allocatedBefore: existing?.allocated ?? 0, allocatedAfter: input.allocated, actorId: req.user.id } });
+      return result;
     });
+    res.json({ data: result });
+  });
+  router.post('/stock/bulk', auth.authenticate, auth.admin, async (req, res) => {
+    const input = z.object({ saleDate: z.iso.date(), items: z.array(z.object({ productId: z.uuid(), allocated: z.number().int().min(0).max(1000000) })).min(1).max(200) }).parse(req.body);
+    const date = new Date(`${input.saleDate}T00:00:00.000Z`); const now = await serverNow(db);
+    if (indiaDay(now).getTime() !== date.getTime() || (!offalTestMode && (now < new Date(date.getTime() + (60 - 330) * 60 * 1000) || now >= new Date(date.getTime() + (9 * 60 - 330) * 60 * 1000)))) throw new ApiError(409, 'STOCK_UPLOAD_CLOSED', 'Today’s offal stock can be uploaded from 1:00 AM until 9:00 AM India time.');
+    const result = await db.$transaction(async (tx) => { const saved = []; for (const item of input.items) { await lockStock(tx, item.productId, input.saleDate); const product = await tx.product.findUnique({ where: { id: item.productId } }); if (!product || product.category !== 'OFFAL' || product.unit !== 'PIECE') throw new ApiError(400, 'INVALID_PRODUCT', 'Every item must be an offal product sold by piece.'); const existing = await tx.offalDailyStock.findUnique({ where: { productId_saleDate: { productId: item.productId, saleDate: date } } }); const reserved = await reservedPieces(tx, item.productId, input.saleDate); if (item.allocated < (existing?.sold ?? 0) + reserved) throw new ApiError(409, 'BELOW_SOLD', `${product.name} cannot be reduced below sold or reserved pieces.`); const stock = await tx.offalDailyStock.upsert({ where: { productId_saleDate: { productId: item.productId, saleDate: date } }, update: { allocated: item.allocated }, create: { productId: item.productId, saleDate: date, allocated: item.allocated } }); await tx.offalStockAudit.create({ data: { productId: item.productId, saleDate: date, allocatedBefore: existing?.allocated ?? 0, allocatedAfter: item.allocated, actorId: req.user.id } }); saved.push(stock); } return saved; });
     res.json({ data: result });
   });
   return router;
