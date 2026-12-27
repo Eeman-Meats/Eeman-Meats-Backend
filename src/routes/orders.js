@@ -12,6 +12,27 @@ const inputSchema = z.object({
   note: z.string().trim().max(500).optional(),
 }).strict().refine((body) => new Set(body.items.map((i) => i.productId)).size === body.items.length, { message: 'Each product may occur only once.' });
 
+const orderStatuses = ['PLACED', 'CONFIRMED', 'PACKING', 'READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'];
+const adminOrderQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).max(10000).default(0),
+  kind: z.enum(['REGULAR', 'OFFAL']).optional(),
+  status: z.enum(orderStatuses).optional(),
+  deliveryDate: z.iso.date().optional(),
+  paymentMethod: z.enum(['CASH_ON_DELIVERY', 'RAZORPAY']).optional(),
+  paymentStatus: z.enum(['UNPAID', 'PENDING', 'PAID', 'REFUND_REQUIRED', 'REFUNDED']).optional(),
+  search: z.string().trim().max(120).optional(),
+});
+const transitions = {
+  PLACED: ['CONFIRMED', 'CANCELLED'],
+  CONFIRMED: ['PACKING', 'CANCELLED'],
+  PACKING: ['READY_FOR_DELIVERY'],
+  READY_FOR_DELIVERY: ['OUT_FOR_DELIVERY'],
+  OUT_FOR_DELIVERY: ['DELIVERED'],
+  DELIVERED: [],
+  CANCELLED: [],
+};
+
 function hashRequest(input) {
   return createHash('sha256').update(JSON.stringify({ addressId: input.addressId, paymentMethod: input.paymentMethod, note: input.note || '', items: [...input.items].sort((a, b) => a.productId.localeCompare(b.productId)) })).digest('hex');
 }
@@ -30,16 +51,40 @@ export function orderRoutes(db, auth, config) {
     res.json({ data: orders.map(({ requestHash, ...order }) => order) });
   });
   router.get('/admin', auth.admin, async (req, res) => {
-    const query = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), offset: z.coerce.number().int().min(0).max(10000).default(0), status: z.enum(['PLACED', 'CANCELLED', 'DELIVERED']).optional(), deliveryDate: z.iso.date().optional() }).parse(req.query);
+    const query = adminOrderQuery.parse(req.query);
     const where = {
+      ...(query.kind && { kind: query.kind }),
       ...(query.status && { status: query.status }),
+      ...(query.paymentMethod && { paymentMethod: query.paymentMethod }),
       ...(query.deliveryDate && { deliveryDate: new Date(`${query.deliveryDate}T00:00:00.000Z`) }),
+      ...(query.search && z.uuid().safeParse(query.search).success ? { id: query.search } : {}),
     };
     const [orders, total] = await Promise.all([
-      db.order.findMany({ where, include: { items: true }, orderBy: [{ deliveryDate: 'asc' }, { createdAt: 'asc' }], take: query.limit, skip: query.offset }),
+      db.order.findMany({ where, include: { items: true, user: { select: { name: true, phone: true } } }, orderBy: [{ deliveryDate: 'asc' }, { createdAt: 'asc' }], take: query.limit, skip: query.offset }),
       db.order.count({ where }),
     ]);
-    res.json({ data: orders.map(({ requestHash, ...order }) => order), pagination: { total, limit: query.limit, offset: query.offset } });
+    const checkouts = await db.paymentCheckout.findMany({ where: { orderId: { in: orders.map((order) => order.id) } }, select: { orderId: true, status: true } });
+    const paymentByOrder = new Map(checkouts.map((checkout) => [checkout.orderId, checkout.status]));
+    const data = orders.map(({ requestHash, user, ...order }) => ({ ...order, customer: user, paymentStatus: order.paymentMethod === 'CASH_ON_DELIVERY' ? 'UNPAID' : (paymentByOrder.get(order.id) || 'PENDING') })).filter((order) => !query.paymentStatus || order.paymentStatus === query.paymentStatus);
+    res.json({ data, pagination: { total, limit: query.limit, offset: query.offset } });
+  });
+  router.get('/admin/:id', auth.admin, async (req, res) => {
+    const id = z.uuid().parse(req.params.id);
+    const order = await db.order.findUnique({ where: { id }, include: { items: true, user: { select: { name: true, phone: true } } } });
+    if (!order) throw new ApiError(404, 'NOT_FOUND', 'Order not found.');
+    const checkout = await db.paymentCheckout.findUnique({ where: { orderId: id }, select: { status: true, razorpayOrderId: true, paymentId: true, refundId: true } });
+    const { requestHash: _, user, ...safe } = order;
+    res.json({ data: { ...safe, customer: user, payment: checkout ? { ...checkout, paymentStatus: checkout.status } : { paymentStatus: order.paymentMethod === 'CASH_ON_DELIVERY' ? 'UNPAID' : 'PENDING' } } });
+  });
+  router.patch('/admin/:id/status', auth.admin, async (req, res) => {
+    const id = z.uuid().parse(req.params.id);
+    const { status } = z.object({ status: z.enum(orderStatuses) }).parse(req.body);
+    const order = await db.order.findUnique({ where: { id }, select: { id: true, status: true } });
+    if (!order) throw new ApiError(404, 'NOT_FOUND', 'Order not found.');
+    if (!transitions[order.status].includes(status)) throw new ApiError(409, 'INVALID_STATUS_TRANSITION', `Cannot move an order from ${order.status} to ${status}.`);
+    const updated = await db.order.update({ where: { id }, data: { status }, include: { items: true } });
+    const { requestHash: _, ...safe } = updated;
+    res.json({ data: safe });
   });
   router.get('/:id', async (req, res) => {
     const id = z.uuid().parse(req.params.id);

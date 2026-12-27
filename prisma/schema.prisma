@@ -41,6 +41,10 @@ enum OrderKind {
 
 enum OrderStatus {
   PLACED
+  CONFIRMED
+  PACKING
+  READY_FOR_DELIVERY
+  OUT_FOR_DELIVERY
   CANCELLED
   DELIVERED
   @@schema("eeman_api")
