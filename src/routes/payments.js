@@ -134,12 +134,17 @@ export function paymentWebhook(db,config) {
     client(config);
     if(!verifyWebhookSignature({rawBody:req.body,signature:req.get('X-Razorpay-Signature'),webhookSecret:config.razorpayWebhookSecret})) throw new ApiError(400,'INVALID_SIGNATURE','Invalid webhook signature.');
     let event; try {event=JSON.parse(req.body.toString('utf8'));} catch {throw new ApiError(400,'INVALID_JSON','Invalid JSON.');}
-    if(event.event!=='payment.captured' && event.event!=='order.paid') return res.status(204).end();
+    if(event.event!=='payment.captured' && event.event!=='order.paid' && event.event!=='payment.failed') return res.status(204).end();
     const payment=event.payload?.payment?.entity;
     if(!payment?.order_id||!payment?.id) throw new ApiError(400,'INVALID_EVENT','Payment details are missing.');
     const c=await db.paymentCheckout.findUnique({where:{razorpayOrderId:payment.order_id}});
     // Non-2xx makes Razorpay retry if the checkout is still being persisted.
     if(!c) throw new ApiError(503,'CHECKOUT_NOT_READY','Checkout is not ready.');
+    if(event.event==='payment.failed') {
+      if (!/^pay_[A-Za-z0-9]+$/.test(payment.id) || payment.status !== 'failed') throw new ApiError(400,'INVALID_EVENT','Invalid failed payment.');
+      await db.paymentFailure.upsert({ where: { paymentId: payment.id }, create: { checkoutId: c.id, paymentId: payment.id, errorCode: typeof payment.error_code === 'string' ? payment.error_code.slice(0,100) : null }, update: {} });
+      return res.status(204).end();
+    }
     await settlePayment(db,config,c.id,payment.id);
     res.status(204).end();
   }];
