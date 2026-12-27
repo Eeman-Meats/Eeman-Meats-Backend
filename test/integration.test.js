@@ -21,7 +21,7 @@ async function api(path, { method = 'GET', body, token, key } = {}) {
 async function clock(value) { process.env.TEST_CLOCK_NOW = value; }
 test('authentication, ordering windows, stock concurrency and anonymous activity', async () => {
  try {
-  await db.stockReservation.deleteMany(); await db.paymentCheckout.deleteMany();
+  await db.adminAudit.deleteMany(); await db.stockReservation.deleteMany(); await db.paymentCheckout.deleteMany();
   await db.orderItem.deleteMany(); await db.order.deleteMany(); await db.favorite.deleteMany(); await db.offalDailyStock.deleteMany(); await db.product.deleteMany(); await db.address.deleteMany(); await db.session.deleteMany(); await db.userSettings.deleteMany(); await db.user.deleteMany();
   await clock('2026-12-16T02:30:00.000Z');
   assert.equal((await serverNow(db)).toISOString(), '2026-12-16T02:30:00.000Z');
@@ -61,6 +61,21 @@ test('authentication, ordering windows, stock concurrency and anonymous activity
   const beforeMidnight=await api('/orders',{method:'POST',token,key:'before-midnight',body:order(a.body.data.id,[{productId:r.id,quantity:1}])}); assert.equal(beforeMidnight.status,201,JSON.stringify(beforeMidnight.body)); assert.equal(beforeMidnight.body.data.deliveryDate.slice(0,10),'2026-12-17');
   await clock('2026-12-16T18:30:00.000Z');
   const afterMidnight=await api('/orders',{method:'POST',token,key:'after-midnight',body:order(a.body.data.id,[{productId:r.id,quantity:1}])}); assert.equal(afterMidnight.status,201,JSON.stringify(afterMidnight.body)); assert.equal(afterMidnight.body.data.deliveryDate.slice(0,10),'2026-12-18');
+  const custom = await db.product.create({data:{name:'Customization QA',description:'Test',category:'CHICKEN',unit:'PACK',unitLabel:'pack',pricePaise:10000,customizationOptions:['Small','Large'],customizationRequired:false}});
+  const optionalOrder = await api('/orders',{method:'POST',token,key:'optional-custom-order',body:order(a.body.data.id,[{productId:custom.id,quantity:1}])});
+  assert.equal(optionalOrder.status,201,JSON.stringify(optionalOrder.body));
+  const selectedOrder = await api('/orders',{method:'POST',token,key:'selected-custom-order',body:order(a.body.data.id,[{productId:custom.id,quantity:1,customizationOption:'Small'}])});
+  assert.equal(selectedOrder.status,201,JSON.stringify(selectedOrder.body));
+  await db.product.update({where:{id:custom.id},data:{customizationOptions:['Medium'],customizationRequired:true}});
+  const historicalOrder = await api(`/orders/${selectedOrder.body.data.id}`,{token});
+  assert.equal(historicalOrder.body.data.items[0].customizationOption,'Small');
+  for (const [suffix, option, expected] of [['missing',undefined,'CUSTOMIZATION_REQUIRED'],['invalid','Small','INVALID_CUSTOMIZATION']]) {
+    const item = {productId:custom.id,quantity:1,...(option && {customizationOption:option})};
+    const cod = await api('/orders',{method:'POST',token,key:`custom-cod-${suffix}`,body:order(a.body.data.id,[item])});
+    assert.equal(cod.status,400,JSON.stringify(cod.body)); assert.equal(cod.body.error.code,expected);
+    const online = await api('/payments/checkouts',{method:'POST',token,key:`custom-online-${suffix}`,body:{addressId:a.body.data.id,items:[item]}});
+    assert.equal(online.status,400,JSON.stringify(online.body)); assert.equal(online.body.error.code,expected);
+  }
   assert.equal(afterMidnight.body.data.deliveryPaise,2900);
   const invalidPayment = await api('/orders',{method:'POST',token,key:'invalid-payment',body:{...order(a.body.data.id,[{productId:r.id,quantity:1}]),paymentMethod:'RAZORPAY'}}); assert.equal(invalidPayment.status,400);
   const mismatch = await api('/orders',{method:'POST',token,key:'after-midnight',body:order(a.body.data.id,[{productId:r.id,quantity:2}])}); assert.equal(mismatch.status,409); assert.equal(mismatch.body.error.code,'IDEMPOTENCY_MISMATCH');
